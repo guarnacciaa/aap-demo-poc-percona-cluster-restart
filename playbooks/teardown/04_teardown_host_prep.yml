@@ -1,0 +1,45 @@
+# Description: Lab teardown -- close PXC firewall ports opened by setup and
+# ensure SELinux is left in enforcing mode.
+---
+- name: Confirm host-prep teardown
+  hosts: localhost
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  tasks:
+    - name: Require demo_teardown_confirm=true
+      ansible.builtin.assert:
+        that:
+          - demo_teardown_confirm | default(false) | bool
+        fail_msg: Pass -e demo_teardown_confirm=true to revert host prep.
+      tags:
+        - always
+
+- name: Revert host preparation changes
+  hosts: "{{ target_site }}_edt:{{ target_site }}_garbd:{{ target_site }}_ext_replica:{{ target_site }}_int_replica"
+  become: true
+  gather_facts: false
+  collections:
+    - ansible.builtin
+    - ansible.posix
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Close Percona firewall ports opened by lab setup
+      ansible.posix.firewalld:
+        port: "{{ item }}"
+        permanent: true
+        immediate: true
+        state: disabled
+      loop: "{{ percona_pxc_firewall_ports }}"
+      failed_when: false
+      tags:
+        - teardown
+
+    - name: Ensure SELinux is enforcing
+      ansible.posix.selinux:
+        policy: targeted
+        state: enforcing
+      tags:
+        - teardown

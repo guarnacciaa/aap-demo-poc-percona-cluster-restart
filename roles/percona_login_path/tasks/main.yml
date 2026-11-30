@@ -1,0 +1,118 @@
+---
+# Create a MySQL account for the ADM automation user and store credentials
+# in a mysql_config_editor login-path matching the preflight convention.
+#
+# CREATE USER / GRANT must not run on EXT/INT replicas: those hosts enable
+# super_read_only after Setup - Install Replicas, so local DDL fails with
+# ERROR 1290. Create once on an EDT Galera node instead; wsrep syncs the
+# account to the other EDT members and async replication carries it to
+# EXT/INT. Every host then only waits for the account and writes its
+# local login-path.
+
+- name: Ensure the automation MySQL user exists with required grants on EDT
+  # Delegate + run_once: one writable Galera node owns the DDL; replicas
+  # must never attempt CREATE USER under super_read_only.
+  ansible.builtin.shell: |
+    set -o pipefail
+    mysql -uroot -p'{{ percona_root_password }}' <<SQL
+    CREATE USER IF NOT EXISTS '{{ percona_login_path_user }}'@'localhost'
+      IDENTIFIED BY '{{ percona_login_path_password }}';
+    GRANT RELOAD, PROCESS, REPLICATION CLIENT, REPLICATION SLAVE, SYSTEM_VARIABLES_ADMIN
+      ON *.* TO '{{ percona_login_path_user }}'@'localhost';
+    GRANT SELECT ON performance_schema.* TO '{{ percona_login_path_user }}'@'localhost';
+    FLUSH PRIVILEGES;
+    SQL
+  args:
+    executable: /bin/bash
+  delegate_to: "{{ groups[target_site ~ '_edt'][0] }}"
+  run_once: true
+  register: _create_login_user
+  changed_when: true
+  no_log: "{{ demo_no_log | default(true) }}"
+  tags:
+    - percona_login_path
+
+- name: Wait for the automation MySQL user to be visible on this host
+  # EDT peers see the row via Galera almost immediately; EXT/INT need async
+  # replication lag headroom before mysql_config_editor can authenticate.
+  ansible.builtin.shell: |
+    set -o pipefail
+    mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+      "SELECT COUNT(*) FROM mysql.user
+         WHERE User='{{ percona_login_path_user }}'
+           AND Host='localhost';"
+  args:
+    executable: /bin/bash
+  register: _login_user_visible
+  retries: 30
+  delay: 2
+  until: (_login_user_visible.stdout | default('0') | trim | int) >= 1
+  changed_when: false
+  no_log: "{{ demo_no_log | default(true) }}"
+  tags:
+    - percona_login_path
+
+- name: Ensure mysql_config_editor is available
+  ansible.builtin.command:
+    cmd: which mysql_config_editor
+  register: _mysql_config_editor
+  changed_when: false
+  tags:
+    - percona_login_path
+
+# mysql_config_editor --password reads /dev/tty (not a pipe). Job 488 timed
+# out (rc 124) with printf|timeout; job 491 hung when a raw expect script
+# hit timeout and then blocked forever in `wait` on the still-living spawn.
+# ansible.builtin.expect (pexpect) owns the PTY and enforces timeout cleanly.
+# Response list covers a single prompt or a confirm-password second prompt.
+- name: Ensure python3-pexpect is installed for ansible.builtin.expect
+  ansible.builtin.dnf:
+    name: python3-pexpect
+    state: present
+  tags:
+    - percona_login_path
+
+- name: Remove any previous ADM login-path entry
+  ansible.builtin.command:
+    cmd: >-
+      /usr/bin/mysql_config_editor remove
+      --login-path={{ percona_login_path_name }}
+  become: true
+  become_user: "{{ adm_username | default('root') }}"
+  register: _login_path_remove
+  changed_when: _login_path_remove.rc == 0
+  failed_when: false
+  no_log: "{{ demo_no_log | default(true) }}"
+  tags:
+    - percona_login_path
+
+- name: Write the ADM login-path for this host
+  ansible.builtin.expect:
+    command: >-
+      /usr/bin/mysql_config_editor set
+      --login-path={{ percona_login_path_name }}
+      --host=localhost
+      --user={{ percona_login_path_user }}
+      --password
+    responses:
+      (?i)Enter password:
+        - "{{ percona_login_path_password }}"
+        - "{{ percona_login_path_password }}"
+    timeout: 30
+  become: true
+  become_user: "{{ adm_username | default('root') }}"
+  register: _login_path_set
+  no_log: "{{ demo_no_log | default(true) }}"
+  tags:
+    - percona_login_path
+
+- name: Verify mysqladmin ping via the new login-path
+  ansible.builtin.command:
+    cmd: "mysqladmin --login-path={{ percona_login_path_name }} ping"
+  become: true
+  become_user: "{{ adm_username | default('root') }}"
+  register: _login_path_ping
+  changed_when: false
+  failed_when: "'mysqld is alive' not in _login_path_ping.stdout"
+  tags:
+    - percona_login_path

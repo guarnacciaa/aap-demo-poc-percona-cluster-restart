@@ -1,0 +1,36 @@
+# Managed by Ansible (percona_pxc_cluster). Lab PXC 8.0 node config.
+# Based on https://docs.percona.com/percona-xtradb-cluster/8.0/configure-cluster-rhel.html
+# and https://docs.percona.com/percona-xtradb-cluster/8.0/configure-nodes.html
+[mysqld]
+datadir=/var/lib/mysql
+user=mysql
+pid-file=/var/run/mysqld/mysqld.pid
+socket=/var/lib/mysql/mysql.sock
+
+wsrep_provider={{ percona_wsrep_provider }}
+wsrep_cluster_name={{ percona_cluster_name }}
+wsrep_cluster_address=gcomm://{{ percona_cluster_address_list }}
+wsrep_node_name={{ inventory_hostname_short }}
+wsrep_node_address={{ ansible_default_ipv4.address }}
+wsrep_sst_method={{ percona_sst_method }}
+
+binlog_format=ROW
+default_storage_engine=InnoDB
+innodb_autoinc_lock_mode=2
+pxc_strict_mode=ENFORCING
+
+# Shared certs outside datadir (SST overwrites datadir).
+# pxc-encrypt-cluster-traffic defaults ON in PXC 8.0.
+ssl-ca={{ percona_ssl_cert_dir }}/ca.pem
+ssl-cert={{ percona_ssl_cert_dir }}/server-cert.pem
+ssl-key={{ percona_ssl_cert_dir }}/server-key.pem
+
+server-id={{ percona_server_id }}
+log_bin=mysql-bin
+binlog_expire_logs_seconds=604800
+log_replica_updates=ON
+gtid_mode=ON
+enforce_gtid_consistency=ON
+
+[client]
+socket=/var/lib/mysql/mysql.sock

@@ -1,0 +1,167 @@
+---
+# Restart a single EDT (primary) Percona XtraDB Cluster master node.
+#
+# The primary nodes run master/master Galera replication and are the only
+# writable members of the whole Percona topology. Node 1 is special: it is
+# used for the cluster's initial bootstrap, so at any given time it may be
+# running either the bootstrap unit (percona_edt_bootstrap_service_name)
+# OR the standard unit (percona_edt_service_name) -- never both -- per the
+# documented procedure. Detect and stop the active one correctly before
+# restarting, or the cluster can come back in a split/bootstrap state
+# instead of rejoining the existing Primary component.
+# Non-bootstrap EDT nodes never run the bootstrap unit in this topology
+# but the same detect-then-stop logic is harmless and kept identical for
+# every master (2-node+garbd or 3-node third_master).
+#
+# OS-level reboot (not just a service bounce): this scenario
+# deliberately simulates a restart performed as part of an OS patching
+# activity, where the whole host is rebooted -- not the narrower case the
+# official Percona documentation describes ("To restart a cluster node,
+# shut down MySQL and restart it [...] the node should synchronize using
+# IST" -- https://docs.percona.com/percona-xtradb-cluster/8.0/restarting-nodes.html).
+# That document's service-only restart is the right call for a routine
+# config-change or version-upgrade rolling restart; a full host reboot is
+# the right call here because the scenario this artifact automates is a
+# post-patching restart drill, where the host genuinely comes back from a
+# cold boot. The cluster-side mechanics (leave on stop, IST/SST resync on
+# rejoin, quorum validation) are identical either way.
+#
+# Grounded in Percona XtraDB Cluster 8.0 documentation:
+# https://docs.percona.com/percona-xtradb-cluster/8.0/bootstrap.html
+# https://docs.percona.com/percona-xtradb-cluster/8.0/wsrep-status-index.html
+# https://docs.percona.com/percona-xtradb-cluster/8.0/failover.html
+# https://docs.percona.com/percona-xtradb-cluster/8.0/restarting-nodes.html
+
+- name: Gather service facts for the bootstrap/standard EDT units
+  ansible.builtin.service_facts:
+  tags:
+    - percona_master
+
+- name: Determine whether the EDT bootstrap unit is the currently active instance
+  ansible.builtin.set_fact:
+    _bootstrap_active: >-
+      {{ (ansible_facts.services[percona_edt_bootstrap_service_name ~ '.service'].state | default('unknown')) == 'running' }}
+  tags:
+    - percona_master
+
+# Procedure: if bootstrap is inactive, THEN check the standard EDT unit
+# (the two units are mutually exclusive on this node, never both active).
+- name: Determine whether the standard EDT unit is the currently active instance
+  ansible.builtin.set_fact:
+    _mysql_active: >-
+      {{ (ansible_facts.services[percona_edt_service_name ~ '.service'].state | default('unknown')) == 'running' }}
+  when: not _bootstrap_active
+  tags:
+    - percona_master
+
+- name: Stop the EDT bootstrap unit (this node was bootstrapped)
+  ansible.builtin.systemd_service:
+    name: "{{ percona_edt_bootstrap_service_name }}"
+    state: stopped
+  when: _bootstrap_active
+  tags:
+    - percona_master
+
+- name: Stop the standard EDT unit (this node was running as a standard cluster member)
+  ansible.builtin.systemd_service:
+    name: "{{ percona_edt_service_name }}"
+    state: stopped
+  when:
+    - not _bootstrap_active
+    - _mysql_active | default(false)
+  tags:
+    - percona_master
+
+- name: Reboot the primary master node
+  ansible.builtin.reboot:
+    reboot_timeout: "{{ percona_reboot_timeout }}"
+    connect_timeout: "{{ percona_reboot_connect_timeout }}"
+  tags:
+    - percona_master
+
+# The node rejoins the existing cluster via the standard EDT unit, never
+# the bootstrap unit again -- bootstrap mode is only for the very
+# first node to ever start the cluster, not for rejoining an
+# already-running one. Ensuring this explicitly (rather than only relying
+# on the unit being enabled at boot) matches the documented
+# post-reboot check.
+- name: Ensure the standard EDT unit is running after reboot
+  ansible.builtin.systemd_service:
+    name: "{{ percona_edt_service_name }}"
+    state: started
+    enabled: true
+  tags:
+    - percona_master
+
+- name: Query wsrep cluster status via this node's own login-path, waiting for it to settle
+  # SHOW STATUS supports a WHERE clause on Variable_name, unlike
+  # SHOW REPLICA STATUS used by roles/percona_replica_restart (no WHERE
+  # support there) -- hence the different parsing strategy between the two
+  # roles. Retried because IST/SST resync after the reboot can take
+  # longer than the EDT unit simply reporting "started" to settle.
+  # Become the ADM SSH user: the play escalates to root for reboot/systemd,
+  # but .mylogin.cnf lives in the connection user's home.
+  ansible.builtin.command: >-
+    mysql --login-path={{ percona_master_login_path }} -N -B -e
+    "SHOW STATUS WHERE Variable_name IN
+    ('wsrep_cluster_status','wsrep_cluster_size','wsrep_ready','wsrep_local_state_comment');"
+  become: true
+  become_user: "{{ ansible_user }}"
+  register: _wsrep_status
+  changed_when: false
+  until: "(_wsrep_status.stdout | regex_search('wsrep_ready\\tON')) is not none"
+  retries: "{{ percona_master_sync_retries }}"
+  delay: "{{ percona_master_sync_delay }}"
+  tags:
+    - percona_master
+
+# regex_search(..., '\\1') raises Unknown argument on current Ansible
+# (preflight job 514). regex_findall with a capture group returns the
+# captured values as a list.
+- name: Extract the wsrep status fields needed to validate quorum and Primary state
+  ansible.builtin.set_fact:
+    _wsrep_cluster_status: >-
+      {{ _wsrep_status.stdout
+         | regex_findall('wsrep_cluster_status\t(\S+)')
+         | first | default('') }}
+    _wsrep_cluster_size: >-
+      {{ _wsrep_status.stdout
+         | regex_findall('wsrep_cluster_size\t(\S+)')
+         | first | default('0') }}
+    _wsrep_ready: >-
+      {{ _wsrep_status.stdout
+         | regex_findall('wsrep_ready\t(\S+)')
+         | first | default('') }}
+    _wsrep_local_state_comment: >-
+      {{ _wsrep_status.stdout
+         | regex_findall('wsrep_local_state_comment\t(\S+)')
+         | first | default('') }}
+  tags:
+    - percona_master
+
+# Quorum validation follows the "rule of 3s"
+# (https://docs.percona.com/percona-xtradb-cluster/8.0/failover.html):
+# a Primary-component cluster must report wsrep_ready ON and
+# wsrep_cluster_status Primary. Cluster size is checked against
+# percona_wsrep_quorum_min_size rather than a fixed node count, since the
+# presence of a Galera Arbitrator for this pair is not yet confirmed.
+- name: Validate the node has rejoined the Primary component with quorum
+  ansible.builtin.assert:
+    that:
+      - _wsrep_cluster_status == 'Primary'
+      - _wsrep_ready == 'ON'
+      - (_wsrep_cluster_size | int) >= percona_wsrep_quorum_min_size
+    fail_msg: >-
+      {{ inventory_hostname }} did not rejoin the Primary component cleanly:
+      wsrep_cluster_status={{ _wsrep_cluster_status }},
+      wsrep_ready={{ _wsrep_ready }},
+      wsrep_cluster_size={{ _wsrep_cluster_size }},
+      wsrep_local_state_comment={{ _wsrep_local_state_comment }}.
+      Investigate before restarting the next node -- see
+      https://docs.percona.com/percona-xtradb-cluster/8.0/crash-recovery.html
+    success_msg: >-
+      {{ inventory_hostname }} rejoined the Primary component
+      (cluster_size={{ _wsrep_cluster_size }},
+      state={{ _wsrep_local_state_comment }}).
+  tags:
+    - percona_master

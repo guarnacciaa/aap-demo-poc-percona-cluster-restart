@@ -1,0 +1,65 @@
+---
+# Build controller_hosts / controller_groups from percona_hosts and write
+# the local inventory.yml used by CLI runs. Shared by aap_config.yml and
+# generate_local_inventory.yml so AAP and local inventory never drift.
+#
+# Hosts whose name still starts with CHANGE_ME are omitted from both the
+# Controller inventory and the generated local inventory.yml so unused
+# topology slots (for example garbd when using third_master, or the third
+# EDT host when using garbd) never become real targets. Empty role groups
+# remain so host patterns like {{ site }}_garbd stay valid.
+
+- name: Build controller_hosts and controller_groups from percona_hosts
+  vars:
+    _percona_built: >-
+      {%- set ns = namespace(hosts=[], groups=[], sites=[]) -%}
+      {%- for site, roles in percona_hosts.items() -%}
+        {%- set site_ns = namespace(children=[]) -%}
+        {%- for role, host_list in roles.items() -%}
+          {%- set group_name = site ~ '_' ~ role -%}
+          {%- set role_ns = namespace(names=[]) -%}
+          {%- for host in host_list -%}
+            {%- if not (host | string).startswith('CHANGE_ME') -%}
+              {%- set _ = role_ns.names.append(host) -%}
+              {%- set _ = ns.hosts.append({
+                    'name': host,
+                    'inventory': demo_inventory_name,
+                    'state': 'present'
+                  }) -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {%- set _ = ns.groups.append({
+                'name': group_name,
+                'inventory': demo_inventory_name,
+                'hosts': role_ns.names,
+                'state': 'present'
+              }) -%}
+          {%- set _ = site_ns.children.append(group_name) -%}
+        {%- endfor -%}
+        {%- set _ = ns.sites.append({'name': site, 'children': site_ns.children}) -%}
+      {%- endfor -%}
+      {%- for site_entry in ns.sites -%}
+        {%- set _ = ns.groups.append({
+              'name': site_entry.name,
+              'inventory': demo_inventory_name,
+              'children': site_entry.children,
+              'variables': {'site': site_entry.name},
+              'state': 'present'
+            }) -%}
+      {%- endfor -%}
+      {{ {'hosts': ns.hosts, 'groups': ns.groups} | to_json }}
+  ansible.builtin.set_fact:
+    controller_hosts: "{{ (_percona_built | from_json).hosts }}"
+    controller_groups: "{{ (_percona_built | from_json).groups }}"
+  tags:
+    - always
+    - inventories
+
+- name: Write local inventory.yml from percona_hosts
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/../templates/inventory.yml.j2"
+    dest: "{{ playbook_dir }}/../inventory.yml"
+    mode: "0644"
+  tags:
+    - always
+    - inventories

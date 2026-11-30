@@ -1,0 +1,311 @@
+---
+# Lab/dev-only job templates (provision / configure / teardown supporting
+# Percona infrastructure on bring-your-own RHEL hosts).
+# Loaded into controller_templates only when demo_manage_infrastructure is
+# true -- see playbooks/aap_config.yml.
+#
+# Variable name MUST be controller_templates_infra (not controller_templates)
+# so automatic group_vars loading does not merge these into the base list.
+controller_templates_infra:
+  - name: "Setup - Host Prep"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/setup/01_host_prep.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: "Lab setup targets PA by default; use PA for bring-your-own lab hosts."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    # demo_variables.yml never reaches the execution node's Git-synced
+    # checkout (it is gitignored); bake the CasC-apply-time values in here.
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+      demo_manage_infrastructure: "{{ demo_manage_infrastructure }}"
+      percona_pxc_firewall_ports: "{{ percona_pxc_firewall_ports }}"
+    state: present
+
+  - name: "Setup - Install PXC"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/setup/02_install_pxc.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: "Lab setup targets PA by default; use PA for bring-your-own lab hosts."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+      demo_manage_infrastructure: "{{ demo_manage_infrastructure }}"
+      percona_root_password: "{{ percona_root_password }}"
+      percona_ssl_cert_dir: "{{ percona_ssl_cert_dir }}"
+      percona_ssl_staging_dir: "{{ percona_ssl_staging_dir }}"
+    state: present
+
+  - name: "Setup - Bootstrap Cluster"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/setup/03_configure_bootstrap_cluster.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: "Lab setup targets PA by default; use PA for bring-your-own lab hosts."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+      demo_manage_infrastructure: "{{ demo_manage_infrastructure }}"
+      percona_cluster_name: "{{ percona_cluster_name }}"
+      percona_sst_method: "{{ percona_sst_method }}"
+      percona_ssl_cert_dir: "{{ percona_ssl_cert_dir }}"
+      percona_root_password: "{{ percona_root_password }}"
+      percona_repl_password: "{{ percona_repl_password }}"
+      percona_repl_user: "{{ percona_repl_user }}"
+    state: present
+
+  - name: "Setup - Install Garbd"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/setup/04_install_garbd.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: >-
+        Lab setup targets PA by default. No-op when
+        percona_edt_quorum_topology is third_master.
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    # Topology flag and garbd config live in gitignored demo_variables;
+    # bake the CasC-apply-time values here for AAP-launched runs.
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+      demo_manage_infrastructure: "{{ demo_manage_infrastructure }}"
+      percona_cluster_name: "{{ percona_cluster_name }}"
+      percona_ssl_cert_dir: "{{ percona_ssl_cert_dir }}"
+      percona_edt_quorum_topology: "{{ percona_edt_quorum_topology }}"
+    state: present
+
+  - name: "Setup - Install Replicas"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/setup/05_install_replicas.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: "Lab setup targets PA by default; use PA for bring-your-own lab hosts."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+      demo_manage_infrastructure: "{{ demo_manage_infrastructure }}"
+      percona_root_password: "{{ percona_root_password }}"
+      percona_repl_password: "{{ percona_repl_password }}"
+      percona_repl_user: "{{ percona_repl_user }}"
+    state: present
+
+  - name: "Setup - Configure Login Path"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/setup/06_configure_login_path.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: "Lab setup targets PA by default; use PA for bring-your-own lab hosts."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+      demo_manage_infrastructure: "{{ demo_manage_infrastructure }}"
+      percona_login_path_user: "{{ percona_login_path_user }}"
+      percona_login_path_password: "{{ percona_login_path_password }}"
+      percona_root_password: "{{ percona_root_password }}"
+      percona_login_path_by_host: "{{ percona_login_path_by_host }}"
+      adm_username: "{{ adm_username }}"
+    state: present
+
+  - name: "Teardown - Replicas"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/teardown/01_teardown_replicas.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture and confirmation"
+      description: "Confirm architecture and teardown before removing lab Percona packages and firewall openings."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+        - question_name: "Confirm teardown"
+          question_description: "Must be true to uninstall Percona Server replicas."
+          variable: "demo_teardown_confirm"
+          type: "multiplechoice"
+          choices: ["true", "false"]
+          default: "false"
+          required: true
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+    state: present
+
+  - name: "Teardown - Garbd"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/teardown/02_teardown_garbd.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture and confirmation"
+      description: >-
+        Confirm architecture and teardown before removing garbd. No-op when
+        percona_edt_quorum_topology is third_master.
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+        - question_name: "Confirm teardown"
+          variable: "demo_teardown_confirm"
+          type: "multiplechoice"
+          choices: ["true", "false"]
+          default: "false"
+          required: true
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+      percona_edt_quorum_topology: "{{ percona_edt_quorum_topology }}"
+    state: present
+
+  - name: "Teardown - PXC"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/teardown/03_teardown_pxc.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture and confirmation"
+      description: "Confirm architecture and teardown before removing lab Percona packages and firewall openings."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+        - question_name: "Confirm teardown"
+          variable: "demo_teardown_confirm"
+          type: "multiplechoice"
+          choices: ["true", "false"]
+          default: "false"
+          required: true
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+      percona_ssl_cert_dir: "{{ percona_ssl_cert_dir }}"
+    state: present
+
+  - name: "Teardown - Host Prep"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/teardown/04_teardown_host_prep.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture and confirmation"
+      description: "Confirm architecture and teardown before removing lab Percona packages and firewall openings."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+        - question_name: "Confirm teardown"
+          variable: "demo_teardown_confirm"
+          type: "multiplechoice"
+          choices: ["true", "false"]
+          default: "false"
+          required: true
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+      percona_pxc_firewall_ports: "{{ percona_pxc_firewall_ports }}"
+    state: present

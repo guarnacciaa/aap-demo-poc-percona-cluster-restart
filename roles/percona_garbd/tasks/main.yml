@@ -1,0 +1,93 @@
+---
+# Install Galera Arbitrator so a 2-node EDT cluster keeps an odd voting set.
+# Pulls TLS material from the first EDT host (same set used by PXC).
+# https://docs.percona.com/percona-xtradb-cluster/8.0/garbd-howto.html
+
+- name: Resolve EDT node addresses for garbd GALERA_NODES
+  ansible.builtin.set_fact:
+    percona_garbd_nodes: >-
+      {{
+        groups[target_site ~ '_edt']
+        | map('extract', hostvars, 'ansible_default_ipv4')
+        | map(attribute='address')
+        | map('regex_replace', '^(.*)$', '\\1:4567')
+        | list
+        | join(',')
+      }}
+  tags:
+    - percona_garbd
+
+- name: Install the Percona release package on the arbitrator host
+  ansible.builtin.dnf:
+    name: https://repo.percona.com/yum/percona-release-latest.noarch.rpm
+    state: present
+    disable_gpg_check: true
+  tags:
+    - percona_garbd
+
+- name: Enable PXC 80 repository for garbd packages
+  ansible.builtin.command:
+    cmd: percona-release enable-only pxc-80 release
+  changed_when: true
+  tags:
+    - percona_garbd
+
+- name: Install Galera Arbitrator (garbd)
+  ansible.builtin.dnf:
+    name: "{{ percona_garbd_package }}"
+    state: present
+  tags:
+    - percona_garbd
+
+- name: Ensure the shared TLS certificate directory exists on garbd
+  ansible.builtin.file:
+    path: "{{ percona_ssl_cert_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  tags:
+    - percona_garbd
+
+- name: Slurp shared certificates from the first EDT host
+  ansible.builtin.slurp:
+    src: "{{ percona_ssl_cert_dir }}/{{ item }}"
+  delegate_to: "{{ groups[target_site ~ '_edt'][0] }}"
+  register: _garbd_certs
+  loop:
+    - ca.pem
+    - server-cert.pem
+    - server-key.pem
+  tags:
+    - percona_garbd
+
+- name: Deploy shared cluster certificates to the garbd host
+  ansible.builtin.copy:
+    content: "{{ item.content | b64decode }}"
+    dest: "{{ percona_ssl_cert_dir }}/{{ item.item }}"
+    owner: root
+    group: root
+    mode: "0640"
+  loop: "{{ _garbd_certs.results }}"
+  no_log: "{{ demo_no_log | default(true) }}"
+  tags:
+    - percona_garbd
+
+- name: Configure /etc/sysconfig/garb
+  ansible.builtin.template:
+    src: garb.j2
+    dest: /etc/sysconfig/garb
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Restart garb
+  tags:
+    - percona_garbd
+
+- name: Ensure the garb service is started and enabled
+  ansible.builtin.service:
+    name: garb
+    state: started
+    enabled: true
+  tags:
+    - percona_garbd

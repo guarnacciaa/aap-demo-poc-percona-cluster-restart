@@ -1,0 +1,9 @@
+---
+# Defaults for percona_pxc_cluster.
+percona_cluster_name: pxc-lab-cluster
+percona_sst_method: xtrabackup-v2
+percona_ssl_cert_dir: /etc/mysql/certs
+percona_root_password: CHANGE_ME
+percona_wsrep_provider: /usr/lib64/galera4/libgalera_smm.so
+# Seconds to wait for SST/IST after a joiner starts.
+percona_join_timeout: 600

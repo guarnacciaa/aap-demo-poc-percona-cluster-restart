@@ -1,0 +1,34 @@
+# Managed by Ansible (percona_server_replica). Async replica of EDT masters.
+[mysqld]
+datadir=/var/lib/mysql
+socket=/var/lib/mysql/mysql.sock
+pid-file=/var/run/mysqld/mysqld.pid
+# Required so the first-boot temporary root password is greppable after a
+# datadir re-init (teardown wipes this file; without log-error the password
+# only lands in the systemd journal).
+log-error=/var/log/mysqld.log
+user=mysql
+
+server-id={{ percona_server_id }}
+log_bin=mysql-bin
+binlog_expire_logs_seconds=604800
+gtid_mode=ON
+enforce_gtid_consistency=ON
+{#
+  read_only / super_read_only must stay off until root password and
+  CHANGE REPLICATION SOURCE TO succeed. An expired temporary root
+  password can only run ALTER USER / SET PASSWORD; with super_read_only
+  those statements fail (ERROR 1290) and the account stays unusable.
+  The role enables these after replication is running.
+#}
+{% if percona_replica_enable_read_only | default(false) | bool %}
+read_only=ON
+super_read_only=ON
+{% endif %}
+{# One-shot root reset when vault and temporary passwords both fail. #}
+{% if percona_replica_init_file | default('') | length > 0 %}
+init-file={{ percona_replica_init_file }}
+{% endif %}
+
+[client]
+socket=/var/lib/mysql/mysql.sock

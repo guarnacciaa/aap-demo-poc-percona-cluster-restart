@@ -1,0 +1,21 @@
+# Description: Lab setup step 01 -- prepare bring-your-own RHEL 8/9 hosts
+# (OS assert, disable mysql module on EL8, open PXC firewall ports, SELinux
+# permissive for the install window). Run before package installs.
+# Part of WF - Lab Environment Setup when demo_manage_infrastructure is true.
+---
+- name: Prepare Percona lab hosts
+  hosts: "{{ target_site }}_edt:{{ target_site }}_garbd:{{ target_site }}_ext_replica:{{ target_site }}_int_replica"
+  become: true
+  gather_facts: true
+  collections:
+    - ansible.builtin
+    - ansible.posix
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  roles:
+    # Path relative to this playbook so AAP resolves roles/ without a committed ansible.cfg.
+    - role: "{{ playbook_dir }}/../../roles/percona_host_prep"
+      tags:
+        - setup
+        - host_prep

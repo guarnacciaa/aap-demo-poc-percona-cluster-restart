@@ -1,0 +1,8 @@
+---
+# Defaults for percona_garbd.
+percona_cluster_name: pxc-lab-cluster
+percona_ssl_cert_dir: /etc/mysql/certs
+percona_garbd_package: percona-xtradb-cluster-garbd
+# Cipher required by garbd when SSL is enabled (PXC 8.0 default).
+# https://docs.percona.com/percona-xtradb-cluster/8.0/garbd-howto.html
+percona_garbd_ssl_cipher: AES128-SHA256

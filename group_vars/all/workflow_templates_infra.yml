@@ -1,0 +1,141 @@
+---
+# Lab/dev-only workflow templates for environment setup and teardown.
+# Variable name MUST be controller_workflows_infra so automatic group_vars
+# loading does not merge these into the base controller_workflows list.
+controller_workflows_infra:
+  - name: "WF - Lab Environment Setup"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: >-
+        Sequences host prep through login-path configuration for the lab
+        Percona topology chosen via percona_edt_quorum_topology (garbd:
+        2 PXC + garbd + replicas; third_master: 3 PXC + replicas; garbd
+        step is a no-op in third_master mode). Prefer PA.
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    workflow_nodes:
+      - identifier: setup_host_prep
+        unified_job_template:
+          name: "Setup - Host Prep"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related:
+          success_nodes:
+            - identifier: setup_install_pxc
+      - identifier: setup_install_pxc
+        unified_job_template:
+          name: "Setup - Install PXC"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related:
+          success_nodes:
+            - identifier: setup_bootstrap_cluster
+      - identifier: setup_bootstrap_cluster
+        unified_job_template:
+          name: "Setup - Bootstrap Cluster"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related:
+          success_nodes:
+            - identifier: setup_install_garbd
+      - identifier: setup_install_garbd
+        unified_job_template:
+          name: "Setup - Install Garbd"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related:
+          success_nodes:
+            - identifier: setup_install_replicas
+      - identifier: setup_install_replicas
+        unified_job_template:
+          name: "Setup - Install Replicas"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related:
+          success_nodes:
+            - identifier: setup_login_path
+      - identifier: setup_login_path
+        unified_job_template:
+          name: "Setup - Configure Login Path"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related: {}
+    state: present
+
+  - name: "WF - Lab Environment Teardown"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture and confirmation"
+      description: >-
+        Removes lab Percona packages and firewall openings created by
+        WF - Lab Environment Setup. Confirm teardown on each node survey.
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+        - question_name: "Confirm teardown"
+          question_description: "Must be true; propagates to every teardown job template."
+          variable: "demo_teardown_confirm"
+          type: "multiplechoice"
+          choices: ["true", "false"]
+          default: "false"
+          required: true
+    workflow_nodes:
+      - identifier: teardown_replicas
+        unified_job_template:
+          name: "Teardown - Replicas"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related:
+          success_nodes:
+            - identifier: teardown_garbd
+      - identifier: teardown_garbd
+        unified_job_template:
+          name: "Teardown - Garbd"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related:
+          success_nodes:
+            - identifier: teardown_pxc
+      - identifier: teardown_pxc
+        unified_job_template:
+          name: "Teardown - PXC"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related:
+          success_nodes:
+            - identifier: teardown_host_prep
+      - identifier: teardown_host_prep
+        unified_job_template:
+          name: "Teardown - Host Prep"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related: {}
+    state: present

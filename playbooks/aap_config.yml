@@ -1,0 +1,179 @@
+# Description: Apply AAP Configuration as Code for the Percona Cluster
+# Management PoC (Organization, Credential, Inventory hosts/groups from
+# percona_hosts, Project, Labels, Job Templates, Workflow Templates).
+# Builds Controller hosts/groups (and local inventory.yml) from
+# percona_hosts in demo_variables.yml. When demo_manage_infrastructure is
+# true, also merges lab setup/teardown job and workflow templates from
+# *_infra.yml files.
+# Run from the artifact root after copying demo_variables.yml.example to
+# demo_variables.yml and vault.yml.example to vault.yml (encrypted).
+# Safe to re-run; infra.aap_configuration.dispatch reconciles desired state.
+---
+- name: Apply Percona Cluster Management configuration to AAP
+  hosts: localhost
+  gather_facts: false
+  collections:
+    - infra.aap_configuration
+    - ansible.builtin
+  vars_files:
+    - ../vault.yml
+    - ../group_vars/all/demo_variables.yml
+
+  pre_tasks:
+    # Fail fast before touching the Controller API if the operator has not
+    # finished copying/editing the two local configuration files.
+    - name: Validate always-required variables
+      ansible.builtin.assert:
+        that:
+          - aap_hostname is defined
+          - aap_hostname != "CHANGE_ME"
+          - demo_project_scm_url is defined
+          - demo_project_scm_url != "CHANGE_ME_GIT_REPO_URL"
+          - aap_username is defined
+          - aap_password is defined
+          - adm_username is defined
+          - adm_username != "CHANGE_ME_ADM_USERNAME"
+          - demo_manage_infrastructure is defined
+          # ADM Machine credential: password (default) or SSH private key.
+          - >-
+            (vault_adm_password is defined and vault_adm_password != 'CHANGE_ME')
+            or (vault_adm_ssh_private_key is defined
+                and (vault_adm_ssh_private_key | string | trim) != ''
+                and ('CHANGE_ME' not in (vault_adm_ssh_private_key | string)))
+        fail_msg: >-
+          Configure aap_hostname, demo_project_scm_url, and adm_username in
+          demo_variables.yml, and controller credentials plus ADM password
+          (vault_adm_password, default) or SSH key (vault_adm_ssh_private_key)
+          in vault.yml, before running CasC.
+
+    # Lab/dev secrets are only required when CasC will publish setup/teardown
+    # templates that install Percona from scratch.
+    - name: Validate lab/dev-only secrets when managing infrastructure
+      ansible.builtin.assert:
+        that:
+          - vault_percona_root_password is defined
+          - vault_percona_root_password != "CHANGE_ME"
+          - vault_percona_repl_password is defined
+          - vault_percona_repl_password != "CHANGE_ME"
+          - vault_percona_login_path_password is defined
+          - vault_percona_login_path_password != "CHANGE_ME"
+        fail_msg: >-
+          Lab/dev mode (demo_manage_infrastructure=true) requires
+          vault_percona_root_password, vault_percona_repl_password, and
+          vault_percona_login_path_password in vault.yml. Set
+          demo_manage_infrastructure to false if this deployment targets
+          pre-existing Percona infrastructure only.
+      when: demo_manage_infrastructure | default(true) | bool
+
+    - name: Validate percona_hosts map is present
+      ansible.builtin.assert:
+        that:
+          - percona_hosts is defined
+          - percona_hosts is mapping
+          - percona_hosts.pa is defined
+          - percona_hosts.pa.edt is defined
+          - percona_hosts.pa.ext_replica is defined
+          - percona_hosts.pa.int_replica is defined
+        fail_msg: >-
+          Define percona_hosts (pa/pb x edt|garbd|ext_replica|int_replica)
+          in demo_variables.yml. This map is the single source of truth for
+          managed hosts.
+
+    - name: Validate EDT quorum topology value
+      ansible.builtin.assert:
+        that:
+          - percona_edt_quorum_topology is defined
+          - percona_edt_quorum_topology in ['garbd', 'third_master']
+        fail_msg: >-
+          Set percona_edt_quorum_topology to 'garbd' (2 EDT + garbd) or
+          'third_master' (3 EDT, no garbd) in demo_variables.yml.
+
+    # Resolve real (non-placeholder) PA host lists once for the lab asserts
+    # below so both quorum topologies share the same CHANGE_ME filter.
+    - name: Resolve non-placeholder PA host lists for lab validation
+      ansible.builtin.set_fact:
+        _pa_edt_hosts: >-
+          {{ percona_hosts.pa.edt
+             | reject('match', '^CHANGE_ME')
+             | list }}
+        _pa_garbd_hosts: >-
+          {{ percona_hosts.pa.garbd | default([])
+             | reject('match', '^CHANGE_ME')
+             | list }}
+        _pa_ext_hosts: >-
+          {{ percona_hosts.pa.ext_replica
+             | reject('match', '^CHANGE_ME')
+             | list }}
+        _pa_int_hosts: >-
+          {{ percona_hosts.pa.int_replica
+             | reject('match', '^CHANGE_ME')
+             | list }}
+      when: demo_manage_infrastructure | default(true) | bool
+
+    - name: Validate lab pa host FQDNs match the chosen quorum topology
+      ansible.builtin.assert:
+        that:
+          - _pa_ext_hosts | length >= 1
+          - _pa_int_hosts | length >= 1
+          - >-
+            (
+              percona_edt_quorum_topology == 'garbd'
+              and (_pa_edt_hosts | length) == 2
+              and (_pa_garbd_hosts | length) >= 1
+            )
+            or (
+              percona_edt_quorum_topology == 'third_master'
+              and (_pa_edt_hosts | length) >= 3
+            )
+        fail_msg: >-
+          Lab/dev mode requires real FQDNs under percona_hosts.pa that match
+          percona_edt_quorum_topology: 'garbd' needs exactly 2 EDT + 1 garbd;
+          'third_master' needs at least 3 EDT (leave garbd as CHANGE_ME).
+          Both modes also need 1 EXT and 1 INT replica. Set
+          demo_manage_infrastructure to false for customer/PoC mode, or
+          fill the matching pa hostnames in demo_variables.yml.
+      when: demo_manage_infrastructure | default(true) | bool
+
+    - name: Build Controller hosts/groups and local inventory.yml from percona_hosts
+      ansible.builtin.include_tasks:
+        file: tasks/build_percona_inventory.yml
+
+    - name: Require at least one non-placeholder host in percona_hosts
+      ansible.builtin.assert:
+        that:
+          - controller_hosts | length > 0
+        fail_msg: >-
+          Every hostname in percona_hosts still starts with CHANGE_ME.
+          Replace at least one site's FQDNs in demo_variables.yml before
+          applying CasC.
+
+    - name: Load lab infrastructure CasC slices
+      ansible.builtin.include_vars:
+        file: "{{ item }}"
+      loop:
+        - ../group_vars/all/job_templates_infra.yml
+        - ../group_vars/all/workflow_templates_infra.yml
+      when: demo_manage_infrastructure | default(true) | bool
+
+    - name: Merge lab infrastructure job templates into controller_templates
+      ansible.builtin.set_fact:
+        controller_templates: "{{ controller_templates + (controller_templates_infra | default([])) }}"
+      when: demo_manage_infrastructure | default(true) | bool
+
+    - name: Merge lab infrastructure workflows into controller_workflows
+      ansible.builtin.set_fact:
+        controller_workflows: "{{ controller_workflows + (controller_workflows_infra | default([])) }}"
+      when: demo_manage_infrastructure | default(true) | bool
+
+  roles:
+    # NOTE: infra.aap_configuration is validated content (not certified).
+    - role: infra.aap_configuration.dispatch
+      tags:
+        - all
+        - organizations
+        - credentials
+        - inventories
+        - projects
+        - labels
+        - job_templates
+        - workflow_job_templates

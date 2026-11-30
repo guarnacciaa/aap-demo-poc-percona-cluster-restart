@@ -1,0 +1,63 @@
+# Description: Preflight check -- confirms the EDT primary Galera cluster
+# is currently Primary and ready BEFORE a maintenance run touches it.
+# Running a restart against a cluster that is already out of quorum (e.g.
+# after an unrelated prior incident) risks a full outage of the only
+# writable nodes in the whole Percona topology. Strictly read-only.
+#
+# .mylogin.cnf is owned by the ADM SSH user. Become that user explicitly
+# so JT-level privilege escalation cannot switch us to root and drop the
+# login-path (see playbooks/preflight/login_path.yml).
+---
+- name: "Preflight: Percona cluster quorum"
+  hosts: "{{ target_site }}_edt"
+  become: true
+  become_user: "{{ ansible_user }}"
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars:
+    percona_login_path: >-
+      {{ (percona_login_path_by_host | default({})).get(
+           inventory_hostname,
+           (inventory_hostname.split('.')[0]) | regex_replace('[0-9]+$', '')
+         ) }}
+
+  tasks:
+    - name: Query wsrep cluster status via the configured login path
+      ansible.builtin.command: >-
+        mysql --login-path={{ percona_login_path }} -N -B -e
+        "SHOW STATUS WHERE Variable_name IN
+        ('wsrep_cluster_status','wsrep_cluster_size','wsrep_ready');"
+      register: percona_wsrep_status
+      changed_when: false
+
+    # regex_search(..., '\\1') is not valid on current Ansible (Unknown
+    # argument -- job 514). Use regex_findall capture groups instead.
+    - name: Extract wsrep status fields from the query output
+      ansible.builtin.set_fact:
+        _wsrep_cluster_status: >-
+          {{ percona_wsrep_status.stdout
+             | regex_findall('wsrep_cluster_status\t(\S+)')
+             | first | default('') }}
+        _wsrep_ready: >-
+          {{ percona_wsrep_status.stdout
+             | regex_findall('wsrep_ready\t(\S+)')
+             | first | default('') }}
+        _wsrep_cluster_size: >-
+          {{ percona_wsrep_status.stdout
+             | regex_findall('wsrep_cluster_size\t(\S+)')
+             | first | default('0') }}
+
+    - name: Assert the node reports Primary status with at least 2-node quorum
+      ansible.builtin.assert:
+        that:
+          - _wsrep_cluster_status == 'Primary'
+          - _wsrep_ready == 'ON'
+          - (_wsrep_cluster_size | int) >= 2
+        fail_msg: >-
+          {{ inventory_hostname }} is not in a healthy Primary/ready state
+          before maintenance:
+          status={{ _wsrep_cluster_status }}, ready={{ _wsrep_ready }},
+          size={{ _wsrep_cluster_size }}. Raw output:
+          {{ percona_wsrep_status.stdout }}. Investigate before running a
+          master restart.

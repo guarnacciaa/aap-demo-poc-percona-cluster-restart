@@ -1,0 +1,62 @@
+# Description: Lab setup step 04 -- install and start Galera Arbitrator
+# (garbd) when percona_edt_quorum_topology is 'garbd', so the 2-node EDT
+# cluster has an odd voting membership. When the topology is
+# 'third_master', this playbook is a no-op (the third EDT data node
+# already provides the odd vote via Setup - Install PXC / Bootstrap, and
+# the garbd inventory group is empty). The async replication user is
+# created in 03_configure_bootstrap_cluster.yml so replica setup does not
+# depend on this step.
+---
+- name: Skip Galera Arbitrator when using a third EDT master
+  hosts: localhost
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Report that garbd is not required for third_master topology
+      ansible.builtin.debug:
+        msg: >-
+          percona_edt_quorum_topology=third_master -- skipping Galera
+          Arbitrator install; quorum is provided by the three EDT masters.
+      when: (percona_edt_quorum_topology | default('garbd')) == 'third_master'
+      tags:
+        - setup
+        - garbd
+
+- name: Install and configure Galera Arbitrator
+  hosts: "{{ target_site }}_garbd"
+  become: true
+  gather_facts: true
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  # Empty {{ site }}_garbd (CHANGE_ME filtered out) also skips this play;
+  # the when clause makes the intent explicit for third_master runs.
+  pre_tasks:
+    - name: Skip garbd role when topology is third_master
+      ansible.builtin.meta: end_play
+      when: (percona_edt_quorum_topology | default('garbd')) == 'third_master'
+      tags:
+        - setup
+        - garbd
+
+    - name: Gather EDT peer facts for GALERA_NODES
+      ansible.builtin.setup:
+      delegate_to: "{{ item }}"
+      delegate_facts: true
+      loop: "{{ groups[target_site ~ '_edt'] }}"
+      run_once: true
+      tags:
+        - setup
+        - garbd
+  roles:
+    # Path relative to this playbook so AAP resolves roles/ without a committed ansible.cfg.
+    - role: "{{ playbook_dir }}/../../roles/percona_garbd"
+      tags:
+        - setup
+        - garbd

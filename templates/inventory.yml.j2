@@ -1,0 +1,37 @@
+---
+# GENERATED FILE -- do not edit by hand.
+# Source of truth: group_vars/all/demo_variables.yml (percona_hosts).
+# Regenerate with:
+#   ansible-playbook playbooks/generate_local_inventory.yml
+# or by running playbooks/aap_config.yml (writes this file in pre_tasks).
+#
+# Shape: architecture (pa/pb) x role (edt/garbd/ext_replica/int_replica).
+# EDT list order matters: node 1 is restarted before node 2 (and node 3
+# when percona_edt_quorum_topology is third_master).
+# Hosts whose name still starts with CHANGE_ME are omitted so unused
+# topology slots (e.g. garbd when using third_master) are never targeted.
+all:
+  children:
+{% for site, roles in percona_hosts.items() %}
+    {{ site }}:
+      children:
+{% for role, hosts in roles.items() %}
+        {{ site }}_{{ role }}:
+{% set _real_hosts = hosts | reject('match', '^CHANGE_ME') | list %}
+{% if _real_hosts | length > 0 %}
+          hosts:
+{% for host in _real_hosts %}
+            {{ host }}: {}
+{% endfor %}
+{% else %}
+          hosts: {}
+{% endif %}
+{% endfor %}
+      vars:
+        site: {{ site }}
+{% endfor %}
+
+  vars:
+    ansible_user: {{ adm_username }}
+    ansible_become: true
+    ansible_become_method: sudo

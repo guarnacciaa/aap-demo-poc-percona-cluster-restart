@@ -1,0 +1,62 @@
+---
+# Prepare a RHEL 8/9 host for Percona packages: OS assert, disable the
+# conflicting AppStream mysql module on EL8, open PXC ports, and set
+# SELinux to permissive for the install window (restored later by teardown
+# or after cluster bootstrap). Official guidance:
+# https://docs.percona.com/percona-xtradb-cluster/8.0/yum.html
+# https://docs.percona.com/percona-xtradb-cluster/8.0/selinux.html
+
+- name: Assert the host is RHEL/CentOS/Rocky/Alma with a supported major version
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] == 'RedHat'
+      - ansible_facts['distribution_major_version'] in percona_supported_os_major_versions
+    fail_msg: >-
+      Percona XtraDB Cluster 8.0 supports RHEL 8 and RHEL 9 only (not RHEL 10).
+      Host {{ inventory_hostname }} reports
+      {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}.
+  tags:
+    - percona_host_prep
+
+# On RHEL 8 the AppStream mysql module hides Percona packages until disabled.
+- name: Disable the AppStream mysql module on EL8
+  ansible.builtin.command:
+    cmd: dnf module disable mysql -y
+  register: _disable_mysql_module
+  changed_when: "'Nothing to do' not in _disable_mysql_module.stdout"
+  when: ansible_facts['distribution_major_version'] == '8'
+  tags:
+    - percona_host_prep
+
+- name: Ensure firewalld is installed and running
+  ansible.builtin.dnf:
+    name: firewalld
+    state: present
+  tags:
+    - percona_host_prep
+
+- name: Ensure firewalld is started and enabled
+  ansible.builtin.service:
+    name: firewalld
+    state: started
+    enabled: true
+  tags:
+    - percona_host_prep
+
+- name: Open Percona XtraDB Cluster ports in firewalld
+  ansible.posix.firewalld:
+    port: "{{ item }}"
+    permanent: true
+    immediate: true
+    state: enabled
+  loop: "{{ percona_pxc_firewall_ports }}"
+  tags:
+    - percona_host_prep
+
+# Temporary permissive mode during install/bootstrap; do not disable SELinux.
+- name: Set SELinux to permissive for the Percona install window
+  ansible.posix.selinux:
+    policy: targeted
+    state: permissive
+  tags:
+    - percona_host_prep

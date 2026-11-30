@@ -1,0 +1,70 @@
+---
+# Install Percona XtraDB Cluster 8.0 from the official Percona repository
+# and deploy the shared TLS certificate set required because
+# pxc-encrypt-cluster-traffic defaults to ON.
+# https://docs.percona.com/percona-xtradb-cluster/8.0/yum.html
+# https://docs.percona.com/percona-xtradb-cluster/8.0/encrypt-traffic.html
+
+- name: Install the Percona release package
+  ansible.builtin.dnf:
+    name: "{{ percona_release_rpm_url }}"
+    state: present
+    disable_gpg_check: true
+  tags:
+    - percona_pxc_install
+
+- name: Enable only the PXC 80 and tools repositories
+  ansible.builtin.command:
+    cmd: "{{ item }}"
+  loop:
+    - percona-release enable-only pxc-80 release
+    - percona-release enable tools release
+  changed_when: true
+  tags:
+    - percona_pxc_install
+
+- name: Install Percona XtraDB Cluster
+  ansible.builtin.dnf:
+    name: "{{ percona_pxc_package }}"
+    state: present
+  tags:
+    - percona_pxc_install
+
+- name: Ensure the shared TLS certificate directory exists
+  ansible.builtin.file:
+    path: "{{ percona_ssl_cert_dir }}"
+    state: directory
+    owner: mysql
+    group: mysql
+    mode: "0750"
+  tags:
+    - percona_pxc_install
+
+# percona_cert_blobs is produced by playbooks/setup/02_install_pxc.yml
+# (slurp from the first EDT host). Skip overwrite on the source host itself.
+- name: Deploy shared CA and server certificates from the cert source host
+  ansible.builtin.copy:
+    content: "{{ percona_cert_blobs[item] | b64decode }}"
+    dest: "{{ percona_ssl_cert_dir }}/{{ item }}"
+    owner: mysql
+    group: mysql
+    mode: "0640"
+  loop:
+    - ca.pem
+    - server-cert.pem
+    - server-key.pem
+  when:
+    - percona_cert_blobs is defined
+    - inventory_hostname != (percona_cert_source_host | default(''))
+  no_log: "{{ demo_no_log | default(true) }}"
+  tags:
+    - percona_pxc_install
+
+- name: Restore SELinux context on certificate files when present
+  ansible.builtin.command:
+    cmd: "restorecon -v {{ percona_ssl_cert_dir }}/*"
+  register: _restorecon_certs
+  changed_when: _restorecon_certs.stdout | length > 0
+  failed_when: false
+  tags:
+    - percona_pxc_install

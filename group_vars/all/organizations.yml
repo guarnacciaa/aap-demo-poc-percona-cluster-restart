@@ -1,0 +1,8 @@
+---
+# Organization for this artifact. Must stay unique across every sibling
+# artifact. An Organization delete in aap_cleanup.yml cascades to every
+# object filed under it, so this name must never collide with another
+# artifact's Organization.
+aap_organizations:
+  - name: "{{ demo_organization_name }}"
+    description: "{{ demo_organization_description }}"

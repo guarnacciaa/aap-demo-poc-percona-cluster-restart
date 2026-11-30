@@ -1,0 +1,43 @@
+# Description: Regenerate the local inventory.yml from percona_hosts in
+# demo_variables.yml without applying CasC. Use after editing host FQDNs
+# when you need CLI runs (-i inventory.yml) before or between aap_config.yml
+# applies. aap_config.yml runs the same build in pre_tasks, so a full CasC
+# apply also refreshes inventory.yml. No vault required.
+---
+- name: Generate local inventory from demo_variables percona_hosts
+  hosts: localhost
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    # No vault.yml -- host FQDNs and adm_username live in demo_variables.yml.
+    - ../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Require percona_hosts map
+      ansible.builtin.assert:
+        that:
+          - percona_hosts is defined
+          - percona_hosts is mapping
+          - adm_username is defined
+          - adm_username != "CHANGE_ME_ADM_USERNAME"
+        fail_msg: >-
+          Set percona_hosts and adm_username in demo_variables.yml before
+          generating inventory.yml.
+      tags:
+        - always
+
+    - name: Build CasC lists and write inventory.yml
+      ansible.builtin.include_tasks:
+        file: tasks/build_percona_inventory.yml
+      tags:
+        - always
+
+    - name: Report generated inventory path
+      ansible.builtin.debug:
+        msg: >-
+          Wrote {{ playbook_dir }}/../inventory.yml from percona_hosts
+          ({{ controller_hosts | length }} Controller host(s) would be
+          created on the next aap_config.yml apply; CHANGE_ME_* slots are
+          omitted from AAP but kept in the local inventory tree).
+      tags:
+        - always

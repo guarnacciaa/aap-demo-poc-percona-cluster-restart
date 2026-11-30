@@ -1,0 +1,68 @@
+# Description: Lab teardown -- stop and remove Galera Arbitrator (garbd).
+# No-op when percona_edt_quorum_topology is 'third_master' (no garbd was
+# installed) or when the {{ target_site }}_garbd group has no hosts.
+---
+- name: Confirm garbd teardown
+  hosts: localhost
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Require demo_teardown_confirm=true
+      ansible.builtin.assert:
+        that:
+          - demo_teardown_confirm | default(false) | bool
+        fail_msg: Pass -e demo_teardown_confirm=true to remove garbd.
+      tags:
+        - always
+
+    - name: Report that garbd teardown is a no-op for third_master topology
+      ansible.builtin.debug:
+        msg: >-
+          percona_edt_quorum_topology=third_master -- no Galera Arbitrator
+          to remove; continuing so the teardown workflow stays linear.
+      when: (percona_edt_quorum_topology | default('garbd')) == 'third_master'
+      tags:
+        - always
+
+- name: Remove Galera Arbitrator
+  hosts: "{{ target_site }}_garbd"
+  become: true
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Skip garbd removal when topology is third_master
+      ansible.builtin.meta: end_play
+      when: (percona_edt_quorum_topology | default('garbd')) == 'third_master'
+      tags:
+        - teardown
+
+    - name: Stop and disable garb
+      ansible.builtin.service:
+        name: garb
+        state: stopped
+        enabled: false
+      failed_when: false
+      tags:
+        - teardown
+
+    - name: Remove garbd package
+      ansible.builtin.dnf:
+        name: percona-xtradb-cluster-garbd
+        state: absent
+      tags:
+        - teardown
+
+    - name: Remove garb sysconfig
+      ansible.builtin.file:
+        path: /etc/sysconfig/garb
+        state: absent
+      tags:
+        - teardown

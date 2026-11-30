@@ -1,0 +1,202 @@
+# Description: Remove ONLY the AAP objects created by this artifact's
+# aap_config.yml (Workflow Templates, Job Templates, Inventory hosts/groups,
+# legacy SCM Inventory Source if present, Inventory, Project, Credential,
+# Labels, Organization).
+# Destructive; requires -e demo_cleanup_confirm=true. Does not touch any
+# object belonging to a sibling artifact -- each artifact owns its own
+# Organization by design (names must stay unique across artifacts).
+---
+- name: Confirm Percona Cluster Management cleanup
+  hosts: localhost
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  tasks:
+    - name: Require demo_cleanup_confirm=true before removing AAP objects
+      ansible.builtin.assert:
+        that:
+          - demo_cleanup_confirm | default(false) | bool
+        fail_msg: >-
+          Refusing to run cleanup. Pass -e demo_cleanup_confirm=true to
+          remove this demo's organization, project, templates, and
+          inventory.
+      tags:
+        - always
+
+- name: Remove Percona Cluster Management configuration from AAP
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  collections:
+    - ansible.controller
+    - ansible.builtin
+  vars_files:
+    - ../vault.yml
+    - ../group_vars/all/demo_variables.yml
+  vars:
+    controller_auth: &controller_auth
+      controller_host: "https://{{ aap_hostname }}"
+      controller_username: "{{ aap_username }}"
+      controller_password: "{{ aap_password }}"
+      validate_certs: "{{ aap_validate_certs }}"
+
+  tasks:
+    # --- 1. Workflow job templates ---
+    - name: Remove workflow job templates
+      ansible.controller.workflow_job_template:
+        name: "{{ item }}"
+        organization: "{{ demo_organization_name }}"
+        state: absent
+        <<: *controller_auth
+      loop:
+        - "WF - Percona Cluster Maintenance"
+        - "WF - Preflight Checks"
+        # Lab/dev-only workflows (no-op when demo_manage_infrastructure was false)
+        - "WF - Lab Environment Setup"
+        - "WF - Lab Environment Teardown"
+      ignore_errors: true
+      tags:
+        - workflow_job_templates
+
+    # --- 2. Job templates ---
+    - name: Remove job templates
+      ansible.controller.job_template:
+        name: "{{ item }}"
+        organization: "{{ demo_organization_name }}"
+        state: absent
+        <<: *controller_auth
+      loop:
+        - "Percona INT Replica Restart"
+        - "Percona EXT Replica Restart"
+        - "Percona Master Rolling Restart"
+        # Legacy name from before INT/EXT were split into separate templates
+        - "Percona Replica Restart"
+        - "Preflight - Connectivity"
+        - "Preflight - Credentials and Sudo"
+        - "Preflight - MySQL Login Path"
+        - "Preflight - Percona Cluster Quorum"
+        # Lab/dev-only templates (no-op when never created)
+        - "Setup - Host Prep"
+        - "Setup - Install PXC"
+        - "Setup - Bootstrap Cluster"
+        - "Setup - Install Garbd"
+        - "Setup - Install Replicas"
+        - "Setup - Configure Login Path"
+        - "Teardown - Replicas"
+        - "Teardown - Garbd"
+        - "Teardown - PXC"
+        - "Teardown - Host Prep"
+      ignore_errors: true
+      tags:
+        - job_templates
+
+    # --- 3. Inventory sources (before the inventory they belong to) ---
+    # Legacy name from the former SCM inventory-source design; kept so
+    # cleanup remains a no-op-safe delete if an older apply left it behind.
+    - name: Remove legacy SCM inventory source if present
+      ansible.controller.inventory_source:
+        name: "Percona Cluster Hosts (SCM)"
+        inventory: "{{ demo_inventory_name }}"
+        organization: "{{ demo_organization_name }}"
+        state: absent
+        <<: *controller_auth
+      ignore_errors: true
+      tags:
+        - inventories
+
+    # --- 4. Inventory (cascades hosts and groups created from percona_hosts) ---
+    - name: Remove inventory
+      ansible.controller.inventory:
+        name: "{{ demo_inventory_name }}"
+        organization: "{{ demo_organization_name }}"
+        state: absent
+        <<: *controller_auth
+      ignore_errors: true
+      tags:
+        - inventories
+
+    # --- 5. Project ---
+    - name: Remove project
+      ansible.controller.project:
+        name: "{{ demo_project_name }}"
+        organization: "{{ demo_organization_name }}"
+        state: absent
+        <<: *controller_auth
+      ignore_errors: true
+      tags:
+        - projects
+
+    # --- 6. Credentials ---
+    - name: Remove credentials
+      ansible.controller.credential:
+        name: "ADM Account - Percona Cluster Restart"
+        organization: "{{ demo_organization_name }}"
+        credential_type: Machine
+        state: absent
+        <<: *controller_auth
+      ignore_errors: true
+      tags:
+        - credentials
+
+    # --- 7. Labels: no direct delete API; removed with the organization ---
+    - name: Labels will be removed with the organization
+      ansible.builtin.debug:
+        msg: "Skipping labels -- no direct delete API; removed with organization."
+      tags:
+        - labels
+
+    # --- last. Organization deletion guard + delete ---
+    # An Organization delete cascades to every Project/Inventory/EE/
+    # Credential filed under it -- not only the objects this demo's CasC
+    # created. Guard against a name collision with another artifact before
+    # deleting.
+    - name: Resolve organization record before deletion
+      ansible.builtin.set_fact:
+        _demo_organization: >-
+          {{
+            query(
+              'ansible.controller.controller_api',
+              'organizations',
+              host='https://' ~ aap_hostname,
+              username=aap_username,
+              password=aap_password,
+              validate_certs=aap_validate_certs,
+              query_params={'name': demo_organization_name}
+            ) | first | default({})
+          }}
+      tags:
+        - organization
+
+    - name: Refuse to delete an organization that holds more than this demo's project
+      ansible.builtin.assert:
+        that:
+          - (_demo_organization.related_field_counts.projects | default(0)) <= 1
+        fail_msg: >-
+          Organization "{{ demo_organization_name }}" has
+          {{ _demo_organization.related_field_counts.projects | default(0) }}
+          projects -- more than the single project this demo owns. It is
+          likely shared with another demo. Refusing to delete it. Rename
+          demo_organization_name in demo_variables.yml to a value unique to
+          this artifact, or remove the unrelated objects manually before
+          re-running with --tags organization.
+      when: _demo_organization | length > 0
+      tags:
+        - organization
+
+    - name: Remove organization
+      ansible.controller.organization:
+        name: "{{ demo_organization_name }}"
+        state: absent
+        <<: *controller_auth
+      ignore_errors: true
+      tags:
+        - organization
+
+    - name: Cleanup summary
+      ansible.builtin.debug:
+        msg: >-
+          Percona Cluster Management objects removed from
+          "{{ aap_hostname }}". Re-apply with: ansible-playbook
+          playbooks/aap_config.yml --vault-id @prompt
+      tags:
+        - always

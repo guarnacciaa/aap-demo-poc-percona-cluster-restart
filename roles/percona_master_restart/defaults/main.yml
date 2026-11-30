@@ -1,0 +1,40 @@
+---
+# Login path for mysql/mysqladmin --login-path. Optional overrides live in
+# percona_login_path_by_host (demo_variables.yml); otherwise short hostname
+# with trailing digits stripped (e.g. "pa-edt-db1.example.com" -> "pa-edt-db").
+percona_login_path_by_host: {}
+percona_master_login_path: >-
+  {{ (percona_login_path_by_host | default({})).get(
+       inventory_hostname,
+       (inventory_hostname.split('.')[0]) | regex_replace('[0-9]+$', '')
+     ) }}
+
+# Minimum acceptable wsrep_cluster_size after a master node rejoins.
+# Deliberately NOT hardcoded to a fixed topology (for example "3" for
+# either 2 data nodes + garbd or 3 data nodes). 2 is the minimum any
+# Primary-component Galera cluster can report while one member is still
+# rejoining; raise this in demo_variables.yml when a stricter floor is
+# meaningful for your chosen percona_edt_quorum_topology.
+percona_wsrep_quorum_min_size: 2
+
+# systemd unit names for EDT (PXC) masters. Omit the ".service" suffix;
+# service_facts keys append it. Defaults match stock Percona XtraDB Cluster
+# 8.0 on RHEL. Override in demo_variables.yml when the customer environment
+# uses different unit names (then re-apply CasC so JT extra_vars update).
+percona_edt_service_name: mysql
+percona_edt_bootstrap_service_name: mysql@bootstrap
+
+# Standard reboot module timeouts. This scenario simulates a restart after
+# an OS patching activity, so the node is genuinely rebooted (not just a
+# service bounce) -- see roles/percona_master_restart/tasks/main.yml
+# for the rationale and how this differs from the vanilla Percona
+# "Restart the cluster nodes" doc, which only requires a service restart.
+percona_reboot_timeout: 600
+percona_reboot_connect_timeout: 10
+
+# Retries/delay while waiting for this node to report wsrep_ready=ON and
+# wsrep_cluster_status=Primary after the EDT unit comes back up. The node
+# resynchronizes via IST (or SST if too much has changed) before it is
+# ready -- this can take longer than the reboot itself to settle.
+percona_master_sync_retries: 20
+percona_master_sync_delay: 5

@@ -1,0 +1,61 @@
+# Description: Lab teardown -- stop and remove Percona Server from EXT/INT
+# replicas. Requires -e demo_teardown_confirm=true (or survey answer true).
+---
+- name: Confirm replica teardown
+  hosts: localhost
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  tasks:
+    - name: Require demo_teardown_confirm=true
+      ansible.builtin.assert:
+        that:
+          - demo_teardown_confirm | default(false) | bool
+        fail_msg: >-
+          Refusing teardown. Pass -e demo_teardown_confirm=true or select
+          true in the job template survey.
+      tags:
+        - always
+
+- name: Remove Percona Server from async replicas
+  hosts: "{{ target_site }}_ext_replica:{{ target_site }}_int_replica"
+  become: true
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Stop mysqld on replicas
+      ansible.builtin.service:
+        name: mysqld
+        state: stopped
+        enabled: false
+      failed_when: false
+      tags:
+        - teardown
+
+    - name: Remove Percona Server packages
+      ansible.builtin.dnf:
+        name:
+          - percona-server-server
+          - percona-server-client
+          - percona-server-shared
+        state: absent
+      tags:
+        - teardown
+
+    - name: Remove replica my.cnf, datadir, and init leftovers when managed by this lab
+      # Wipe /var/lib/mysql so a later Setup - Install Replicas re-initializes
+      # a fresh temporary root password instead of reusing a stuck auth state.
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/my.cnf
+        - /var/lib/mysql
+        - /var/lib/mysql-ansible-init
+        - /var/log/mysqld.log
+      tags:
+        - teardown

@@ -1,0 +1,88 @@
+---
+# Restart a single EXT or INT Percona Server replica node, standalone (no
+# application-tier coordination). This is deliberately simpler than the
+# application-tier scenario's db restart logic: here the database
+# restart is the entire scope of the operation (database-tier-only scope
+# prendiamo in considerazione solo il cluster Percona"), not paired with an
+# application host restart.
+#
+# OS-level reboot (not just a mysqld service bounce): this scenario
+# deliberately simulates a restart performed as part of an OS patching
+# activity, so the whole host is rebooted, not only the Percona Server
+# service -- see roles/percona_master_restart for the same rationale and
+# how it differs from the narrower Percona "Restart the cluster nodes"
+# documentation (https://docs.percona.com/percona-xtradb-cluster/8.0/restarting-nodes.html),
+# which only requires a service restart for a routine config/upgrade case.
+
+- name: Stop the Percona Server replica service before rebooting
+  ansible.builtin.systemd_service:
+    name: "{{ percona_replica_service_name }}"
+    state: stopped
+  tags:
+    - percona_replica
+
+- name: Reboot the replica node
+  ansible.builtin.reboot:
+    reboot_timeout: "{{ percona_reboot_timeout }}"
+    connect_timeout: "{{ percona_reboot_connect_timeout }}"
+  tags:
+    - percona_replica
+
+- name: Ensure the Percona Server replica service is running after reboot
+  ansible.builtin.systemd_service:
+    name: "{{ percona_replica_service_name }}"
+    state: started
+    enabled: true
+  tags:
+    - percona_replica
+
+- name: Wait for the login-path connection to accept queries
+  # Become the ADM SSH user: the play escalates to root for reboot/systemd,
+  # but .mylogin.cnf lives in the connection user's home.
+  ansible.builtin.command:
+    cmd: "mysqladmin --login-path={{ percona_replica_login_path }} ping"
+  become: true
+  become_user: "{{ ansible_user }}"
+  register: _replica_ping
+  until: _replica_ping.rc == 0
+  retries: "{{ percona_replica_check_retries }}"
+  delay: "{{ percona_replica_check_delay }}"
+  changed_when: false
+  tags:
+    - percona_replica
+
+- name: Query replication status via this node's own login-path
+  # SHOW REPLICA STATUS is the official MySQL 8.0.22+ terminology ("From
+  # MySQL 8.0.22, use SHOW REPLICA STATUS in place of SHOW SLAVE STATUS,
+  # which is deprecated from that release" --
+  # https://dev.mysql.com/doc/refman/8.0/en/show-replica-status.html).
+  # Percona Server 8.0 is well past that release, so the modern
+  # synonym is used here, per the documented methodology rather than the
+  # older-terminology manual runbook wording. It has no
+  # WHERE/LIKE column filter (unlike SHOW STATUS used by
+  # roles/percona_master_restart), so the full \G vertical output is
+  # captured and the two fields checked below are pulled out of it.
+  # Same ADM .mylogin.cnf ownership as the ping task.
+  ansible.builtin.command: >-
+    mysql --login-path={{ percona_replica_login_path }} -e "SHOW REPLICA STATUS\G"
+  become: true
+  become_user: "{{ ansible_user }}"
+  register: _replica_status
+  changed_when: false
+  tags:
+    - percona_replica
+
+- name: Validate replication is healthy
+  ansible.builtin.assert:
+    that:
+      - "'Replica_IO_Running: Yes' in _replica_status.stdout"
+      - "'Replica_SQL_Running: Yes' in _replica_status.stdout"
+    fail_msg: >-
+      Replication is not healthy on {{ inventory_hostname }}. Investigate
+      before continuing to the next node:
+      {{ _replica_status.stdout }}
+    success_msg: >-
+      Replication healthy on {{ inventory_hostname }}:
+      Replica_IO_Running=Yes, Replica_SQL_Running=Yes.
+  tags:
+    - percona_replica

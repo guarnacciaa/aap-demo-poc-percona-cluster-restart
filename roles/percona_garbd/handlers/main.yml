@@ -1,0 +1,5 @@
+---
+- name: Restart garb
+  ansible.builtin.service:
+    name: garb
+    state: restarted

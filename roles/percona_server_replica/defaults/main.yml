@@ -1,0 +1,14 @@
+---
+# Defaults for percona_server_replica.
+percona_release_rpm_url: https://repo.percona.com/yum/percona-release-latest.noarch.rpm
+percona_server_package: percona-server-server
+percona_root_password: CHANGE_ME
+percona_repl_user: repl
+percona_repl_password: CHANGE_ME
+# Base server-id offset so replicas do not collide with EDT masters (1, 2).
+percona_replica_server_id_base: 100
+# Toggle for my.cnf.j2: left false during bootstrap so ALTER USER can run;
+# the role sets it true only after replication threads are healthy.
+percona_replica_enable_read_only: false
+# Optional one-shot mysqld init-file path used only during root-password recovery.
+percona_replica_init_file: ""

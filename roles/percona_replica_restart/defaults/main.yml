@@ -1,0 +1,27 @@
+---
+# Login path for mysql/mysqladmin --login-path. Optional overrides live in
+# percona_login_path_by_host (demo_variables.yml); otherwise short hostname
+# with trailing digits stripped (e.g. "pa-ext-db1.example.com" -> "pa-ext-db").
+percona_login_path_by_host: {}
+percona_replica_login_path: >-
+  {{ (percona_login_path_by_host | default({})).get(
+       inventory_hostname,
+       (inventory_hostname.split('.')[0]) | regex_replace('[0-9]+$', '')
+     ) }}
+
+percona_reboot_timeout: 600
+percona_reboot_connect_timeout: 10
+
+# systemd unit for this replica vertical. INT and EXT each have their own
+# override in demo_variables.yml (percona_int_replica_service_name /
+# percona_ext_replica_service_name); the matching job template bakes the
+# chosen value into percona_replica_service_name via extra_vars. Default
+# matches stock Percona Server 8.0 on RHEL ("mysqld"), distinct from the
+# EDT masters' "mysql" / "mysql@bootstrap" units.
+percona_replica_service_name: mysqld
+
+# Retries/delay for the post-reboot mysqld-is-running ping and the
+# replication check below (Percona Server can take a few seconds to
+# finish initializing before it accepts connections and catches up).
+percona_replica_check_retries: 10
+percona_replica_check_delay: 5

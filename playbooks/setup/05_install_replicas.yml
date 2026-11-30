@@ -1,0 +1,28 @@
+# Description: Lab setup step 05 -- install Percona Server on EXT/INT
+# replicas and configure GTID-based async replication from the EDT masters.
+---
+- name: Install and configure Percona Server async replicas
+  hosts: "{{ target_site }}_ext_replica:{{ target_site }}_int_replica"
+  become: true
+  gather_facts: true
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  pre_tasks:
+    - name: Gather EDT peer facts for SOURCE_HOST resolution
+      ansible.builtin.setup:
+      delegate_to: "{{ item }}"
+      delegate_facts: true
+      loop: "{{ groups[target_site ~ '_edt'] }}"
+      run_once: true
+      tags:
+        - setup
+        - replicas
+  roles:
+    # Path relative to this playbook so AAP resolves roles/ without a committed ansible.cfg.
+    - role: "{{ playbook_dir }}/../../roles/percona_server_replica"
+      tags:
+        - setup
+        - replicas

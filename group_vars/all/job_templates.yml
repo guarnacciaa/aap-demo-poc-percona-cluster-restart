@@ -1,0 +1,212 @@
+---
+# Job templates for the Percona Cluster Management PoC.
+#
+# Scope selection: survey asks only for target_site (pa/pb). The maintenance
+# workflow then restarts every vertical of that architecture in order:
+#   INT replicas → EXT replicas → EDT Galera masters
+# INT/EXT job templates share playbooks/demo/percona_replica_restart.yml and
+# bake target_vertical into extra_vars so each vertical is a distinct AAP
+# node with a fixed vertical (no second survey question).
+controller_templates:
+  - name: "Percona INT Replica Restart"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/demo/percona_replica_restart.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: >-
+        PA (current TEST architecture) or PB (current PRODUCTION
+        architecture). Validate on PA before any PB run. Restarts INT
+        replicas only, one host at a time.
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices:
+            - pa
+            - pb
+          default: pa
+          required: true
+    # demo_variables.yml never reaches the execution node's Git-synced
+    # checkout (it is gitignored); bake the CasC-apply-time value in here.
+    # target_vertical is fixed per template so the workflow can order
+    # INT → EXT → EDT without a vertical survey question.
+    # percona_replica_service_name is the INT-specific unit from
+    # demo_variables.yml (role reads this single var at runtime).
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+      target_vertical: int
+      percona_replica_service_name: "{{ percona_int_replica_service_name }}"
+      percona_login_path_by_host: "{{ percona_login_path_by_host }}"
+    state: present
+
+  - name: "Percona EXT Replica Restart"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/demo/percona_replica_restart.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: >-
+        Restarts EXT replicas only, one host at a time. Runs after INT in
+        WF - Percona Cluster Maintenance.
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    # Bake the EXT-specific systemd unit into the role's runtime var.
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+      target_vertical: ext
+      percona_replica_service_name: "{{ percona_ext_replica_service_name }}"
+      percona_login_path_by_host: "{{ percona_login_path_by_host }}"
+    state: present
+
+  - name: "Percona Master Rolling Restart"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/demo/percona_master_rolling_restart.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: >-
+        PA (current TEST architecture) or PB (current PRODUCTION
+        architecture). Validate on PA before any PB run. EDT Galera
+        masters last in the maintenance workflow.
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices:
+            - pa
+            - pb
+          default: pa
+          required: true
+    # EDT unit names from demo_variables.yml (standard + bootstrap).
+    extra_vars:
+      demo_no_log: "{{ demo_no_log }}"
+      percona_edt_service_name: "{{ percona_edt_service_name }}"
+      percona_edt_bootstrap_service_name: "{{ percona_edt_bootstrap_service_name }}"
+      percona_login_path_by_host: "{{ percona_login_path_by_host }}"
+    state: present
+
+  - name: "Preflight - Connectivity"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/preflight/connectivity.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+      - Preflight
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: "Select which architecture to validate connectivity for."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    state: present
+
+  - name: "Preflight - Credentials and Sudo"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/preflight/credentials.yml
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+      - Preflight
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: "Select which architecture to validate ADM SSH/sudo access for."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    state: present
+
+  - name: "Preflight - MySQL Login Path"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/preflight/login_path.yml
+    # Playbook becomes ansible_user for .mylogin.cnf; do not force root via JT.
+    become_enabled: false
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+      - Preflight
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: "Select which architecture to validate the mysql --login-path convention for."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    extra_vars:
+      percona_login_path_by_host: "{{ percona_login_path_by_host }}"
+    state: present
+
+  - name: "Preflight - Percona Cluster Quorum"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    project: "{{ demo_project_name }}"
+    playbook: playbooks/preflight/cluster_quorum.yml
+    # Playbook becomes ansible_user for .mylogin.cnf; do not force root via JT.
+    become_enabled: false
+    credentials:
+      - "ADM Account - Percona Cluster Restart"
+    labels:
+      - "{{ demo_label_name }}"
+      - Preflight
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: >-
+        Confirms the EDT master cluster is Primary and ready BEFORE a
+        maintenance run touches it. Read-only.
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    extra_vars:
+      percona_login_path_by_host: "{{ percona_login_path_by_host }}"
+    state: present

@@ -1,0 +1,14 @@
+---
+# Defaults for percona_login_path.
+percona_login_path_user: adm
+percona_login_path_password: CHANGE_ME
+percona_root_password: CHANGE_ME
+# Optional FQDN -> login-path map from demo_variables.yml. Hosts omitted
+# (or empty map) keep the stock convention: short hostname with trailing
+# digits stripped (e.g. pa-edt-db1.example.com -> pa-edt-db).
+percona_login_path_by_host: {}
+percona_login_path_name: >-
+  {{ (percona_login_path_by_host | default({})).get(
+       inventory_hostname,
+       (inventory_hostname.split('.')[0]) | regex_replace('[0-9]+$', '')
+     ) }}

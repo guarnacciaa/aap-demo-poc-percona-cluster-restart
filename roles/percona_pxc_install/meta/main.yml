@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  role_name: percona_pxc_install
+  author: Andrea Guarnaccia
+  description: Install Percona XtraDB Cluster 8.0 and shared TLS certificates
+  license: MIT
+  min_ansible_version: "2.14"
+dependencies: []

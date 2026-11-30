@@ -1,0 +1,176 @@
+# Description: Smoke test / idempotency check. Confirms the targeted
+# architecture's EDT masters and EXT/INT replicas are in the expected
+# steady state without changing anything. Safe to run at any time,
+# including right after aap_config.yml or after a restart playbook run.
+# Also validates mode-aware configuration when run from localhost first.
+---
+- name: Validate demo variable mode banners
+  hosts: localhost
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../vault.yml
+    - ../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Assert always-required identity variables are set
+      ansible.builtin.assert:
+        that:
+          - adm_username is defined
+          - adm_username != "CHANGE_ME_ADM_USERNAME"
+          - demo_manage_infrastructure is defined
+          # ADM Machine credential: password (default) or SSH private key.
+          - >-
+            (vault_adm_password is defined and vault_adm_password != 'CHANGE_ME')
+            or (vault_adm_ssh_private_key is defined
+                and (vault_adm_ssh_private_key | string | trim) != ''
+                and ('CHANGE_ME' not in (vault_adm_ssh_private_key | string)))
+        fail_msg: >-
+          Set adm_username and demo_manage_infrastructure in
+          demo_variables.yml, and vault_adm_password (default) or
+          vault_adm_ssh_private_key in vault.yml, before verification.
+
+    - name: Assert lab/dev secrets when managing infrastructure
+      ansible.builtin.assert:
+        that:
+          - percona_root_password is defined
+          - percona_root_password != "CHANGE_ME"
+          - percona_repl_password is defined
+          - percona_repl_password != "CHANGE_ME"
+        fail_msg: >-
+          Lab/dev mode requires Percona vault secrets. Set
+          demo_manage_infrastructure to false for customer/PoC mode against
+          pre-existing infrastructure.
+      when: demo_manage_infrastructure | default(true) | bool
+
+    - name: Assert percona_hosts map is present
+      ansible.builtin.assert:
+        that:
+          - percona_hosts is defined
+          - percona_hosts is mapping
+          - percona_hosts.pa.edt is defined
+          - percona_hosts.pa.ext_replica is defined
+          - percona_hosts.pa.int_replica is defined
+        fail_msg: >-
+          Define percona_hosts in demo_variables.yml before verification.
+
+    - name: Assert EDT quorum topology value
+      ansible.builtin.assert:
+        that:
+          - percona_edt_quorum_topology is defined
+          - percona_edt_quorum_topology in ['garbd', 'third_master']
+        fail_msg: >-
+          Set percona_edt_quorum_topology to 'garbd' or 'third_master' in
+          demo_variables.yml.
+
+    - name: Assert lab pa host FQDNs match the chosen quorum topology
+      ansible.builtin.assert:
+        that:
+          - (percona_hosts.pa.ext_replica | reject('match', '^CHANGE_ME') | list | length) >= 1
+          - (percona_hosts.pa.int_replica | reject('match', '^CHANGE_ME') | list | length) >= 1
+          - >-
+            (
+              percona_edt_quorum_topology == 'garbd'
+              and (percona_hosts.pa.edt | reject('match', '^CHANGE_ME') | list | length) == 2
+              and (percona_hosts.pa.garbd | default([]) | reject('match', '^CHANGE_ME') | list | length) >= 1
+            )
+            or (
+              percona_edt_quorum_topology == 'third_master'
+              and (percona_hosts.pa.edt | reject('match', '^CHANGE_ME') | list | length) >= 3
+            )
+        fail_msg: >-
+          Lab/dev mode requires real FQDNs under percona_hosts.pa that match
+          percona_edt_quorum_topology ('garbd': 2 EDT + garbd; 'third_master':
+          3 EDT).
+      when: demo_manage_infrastructure | default(true) | bool
+
+- name: Verify EDT primary master cluster steady state
+  hosts: "{{ target_site }}_edt"
+  become: true
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../vault.yml
+    - ../group_vars/all/demo_variables.yml
+  vars:
+    percona_master_login_path: >-
+      {{ (percona_login_path_by_host | default({})).get(
+           inventory_hostname,
+           (inventory_hostname.split('.')[0]) | regex_replace('[0-9]+$', '')
+         ) }}
+
+  tasks:
+    - name: Check the EDT service is running
+      ansible.builtin.service_facts:
+      register: _master_services_facts
+
+    - name: Assert the EDT service is running
+      ansible.builtin.assert:
+        that:
+          - _master_services_facts.ansible_facts.services[percona_edt_service_name ~ '.service'].state == 'running'
+        fail_msg: "{{ percona_edt_service_name }} is not running on {{ inventory_hostname }}."
+
+    - name: Check wsrep cluster status via the configured login path
+      ansible.builtin.command: >-
+        mysql --login-path={{ percona_master_login_path }} -N -B -e
+        "SHOW STATUS WHERE Variable_name IN
+        ('wsrep_cluster_status','wsrep_cluster_size','wsrep_ready');"
+      register: _wsrep_status
+      changed_when: false
+
+    - name: Assert the node reports Primary status with quorum
+      ansible.builtin.assert:
+        that:
+          - "(_wsrep_status.stdout | regex_search('wsrep_cluster_status\\t(\\S+)', '\\1') | default([''], true) | first) == 'Primary'"
+          - "(_wsrep_status.stdout | regex_search('wsrep_ready\\t(\\S+)', '\\1') | default([''], true) | first) == 'ON'"
+        fail_msg: "{{ inventory_hostname }} is not Primary/ready: {{ _wsrep_status.stdout }}"
+
+- name: Verify EXT and INT replica steady state
+  hosts: "{{ target_site }}_ext_replica:{{ target_site }}_int_replica"
+  become: true
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../vault.yml
+    - ../group_vars/all/demo_variables.yml
+  vars:
+    percona_replica_login_path: >-
+      {{ (percona_login_path_by_host | default({})).get(
+           inventory_hostname,
+           (inventory_hostname.split('.')[0]) | regex_replace('[0-9]+$', '')
+         ) }}
+    # Pick INT vs EXT unit from group membership (this play targets both).
+    percona_replica_service_name: >-
+      {{ percona_int_replica_service_name
+         if (target_site ~ '_int_replica') in group_names
+         else percona_ext_replica_service_name }}
+
+  tasks:
+    - name: Check the replica service is running
+      ansible.builtin.service_facts:
+      register: _replica_services_facts
+
+    - name: Assert the replica service is running
+      ansible.builtin.assert:
+        that:
+          - _replica_services_facts.ansible_facts.services[percona_replica_service_name ~ '.service'].state == 'running'
+        fail_msg: "{{ percona_replica_service_name }} is not running on {{ inventory_hostname }}."
+
+    - name: Check replication status via the configured login path
+      # SHOW REPLICA STATUS is the MySQL 8.0.22+ documented terminology --
+      # see roles/percona_replica_restart/tasks/main.yml for the citation.
+      ansible.builtin.command:
+        cmd: >-
+          mysql --login-path={{ percona_replica_login_path }}
+          -e "SHOW REPLICA STATUS\G"
+      register: _replica_status
+      changed_when: false
+
+    - name: Assert replication threads are running
+      ansible.builtin.assert:
+        that:
+          - "'Replica_IO_Running: Yes' in _replica_status.stdout"
+          - "'Replica_SQL_Running: Yes' in _replica_status.stdout"
+        fail_msg: "Replication is not healthy on {{ inventory_hostname }}."

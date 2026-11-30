@@ -1,0 +1,17 @@
+---
+galaxy_info:
+  role_name: percona_replica_restart
+  author: Andrea Guarnaccia
+  description: >-
+    Restarts a single Percona Server async replica node (EXT or INT
+    vertical) of the EDT primary Galera cluster, validating replication
+    health after rejoin.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+
+dependencies: []

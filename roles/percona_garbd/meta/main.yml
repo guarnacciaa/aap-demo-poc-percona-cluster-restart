@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  role_name: percona_garbd
+  author: Andrea Guarnaccia
+  description: Install and configure Galera Arbitrator (garbd) for a 2-node PXC
+  license: MIT
+  min_ansible_version: "2.14"
+dependencies: []

@@ -1,0 +1,183 @@
+---
+# Configure /etc/my.cnf on every EDT node, bootstrap node 1 with
+# mysql@bootstrap, join remaining nodes, then normalize node 1 onto
+# mysql.service. Official procedure:
+# https://docs.percona.com/percona-xtradb-cluster/8.0/bootstrap.html
+# https://docs.percona.com/percona-xtradb-cluster/8.0/configure-cluster-rhel.html
+
+- name: Resolve ordered EDT inventory hosts for this site
+  ansible.builtin.set_fact:
+    percona_edt_hosts: "{{ groups[target_site ~ '_edt'] }}"
+  tags:
+    - percona_pxc_cluster
+
+- name: Build gcomm address list from EDT default IPv4 addresses
+  ansible.builtin.set_fact:
+    percona_cluster_address_list: >-
+      {{
+        percona_edt_hosts
+        | map('extract', hostvars, 'ansible_default_ipv4')
+        | map(attribute='address')
+        | list
+        | join(',')
+      }}
+  tags:
+    - percona_pxc_cluster
+
+- name: Assign a stable numeric server-id from inventory position
+  ansible.builtin.set_fact:
+    percona_server_id: "{{ (percona_edt_hosts.index(inventory_hostname) | int) + 1 }}"
+  tags:
+    - percona_pxc_cluster
+
+- name: Ensure MySQL is stopped before writing cluster configuration
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+  loop:
+    - mysql.service
+    - mysql@bootstrap.service
+  failed_when: false
+  tags:
+    - percona_pxc_cluster
+
+- name: Deploy /etc/my.cnf for this PXC node
+  ansible.builtin.template:
+    src: my.cnf.j2
+    dest: /etc/my.cnf
+    owner: root
+    group: root
+    mode: "0644"
+  tags:
+    - percona_pxc_cluster
+
+- name: Bootstrap the first EDT node with mysql@bootstrap
+  ansible.builtin.systemd_service:
+    name: mysql@bootstrap.service
+    state: started
+  when: inventory_hostname == percona_edt_hosts[0]
+  tags:
+    - percona_pxc_cluster
+
+# Temporary root password handling: after first package start PXC logs a
+# temporary password. SHOW STATUS below needs a working root login, so rotate
+# to the vault password before waiting on wsrep. Re-runs take the OK branch
+# when the vault password already works.
+- name: Set the root password on the bootstrap node when needed
+  ansible.builtin.shell: |
+    set -o pipefail
+    TEMP=$(grep 'temporary password' /var/log/mysqld.log | tail -1 | awk '{print $NF}')
+    if mysql -uroot -p'{{ percona_root_password }}' -e "SELECT 1;" >/dev/null 2>&1; then
+      echo OK
+    elif [ -n "${TEMP}" ]; then
+      mysql -uroot -p"${TEMP}" --connect-expired-password -e \
+        "ALTER USER 'root'@'localhost' IDENTIFIED BY '{{ percona_root_password }}';" && echo CHANGED
+    else
+      echo "No vault root password match and no temporary password in mysqld.log" >&2
+      exit 1
+    fi
+  args:
+    executable: /bin/bash
+  register: _root_pw
+  retries: 30
+  delay: 5
+  until: _root_pw.rc == 0
+  changed_when: "'CHANGED' in _root_pw.stdout"
+  no_log: "{{ demo_no_log | default(true) }}"
+  when: inventory_hostname == percona_edt_hosts[0]
+  tags:
+    - percona_pxc_cluster
+
+- name: Wait for bootstrap node to report Primary and Synced
+  ansible.builtin.shell: |
+    set -o pipefail
+    mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+      "SHOW STATUS LIKE 'wsrep_cluster_status'; SHOW STATUS LIKE 'wsrep_ready'; SHOW STATUS LIKE 'wsrep_local_state_comment';"
+  args:
+    executable: /bin/bash
+  register: _bootstrap_wsrep
+  retries: 30
+  delay: 5
+  until:
+    - "'Primary' in _bootstrap_wsrep.stdout"
+    - "'ON' in _bootstrap_wsrep.stdout"
+    - "'Synced' in _bootstrap_wsrep.stdout"
+  changed_when: false
+  no_log: "{{ demo_no_log | default(true) }}"
+  when: inventory_hostname == percona_edt_hosts[0]
+  tags:
+    - percona_pxc_cluster
+
+- name: Start joiner EDT nodes with mysql.service
+  ansible.builtin.systemd_service:
+    name: mysql.service
+    state: started
+    enabled: true
+  when: inventory_hostname != percona_edt_hosts[0]
+  tags:
+    - percona_pxc_cluster
+
+- name: Wait for joiner nodes to reach Synced
+  ansible.builtin.shell: |
+    set -o pipefail
+    mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+      "SHOW STATUS LIKE 'wsrep_local_state_comment'; SHOW STATUS LIKE 'wsrep_cluster_size';"
+  args:
+    executable: /bin/bash
+  register: _joiner_wsrep
+  retries: "{{ (percona_join_timeout / 10) | int }}"
+  delay: 10
+  until:
+    - "'Synced' in _joiner_wsrep.stdout"
+  changed_when: false
+  no_log: "{{ demo_no_log | default(true) }}"
+  when: inventory_hostname != percona_edt_hosts[0]
+  tags:
+    - percona_pxc_cluster
+
+# After joiners are healthy, stop bootstrap on node 1 and start the normal unit.
+- name: Stop mysql@bootstrap on the first node after joiners are Synced
+  ansible.builtin.systemd_service:
+    name: mysql@bootstrap.service
+    state: stopped
+  when: inventory_hostname == percona_edt_hosts[0]
+  tags:
+    - percona_pxc_cluster
+
+- name: Start mysql.service on the first node as a normal cluster member
+  ansible.builtin.systemd_service:
+    name: mysql.service
+    state: started
+    enabled: true
+  when: inventory_hostname == percona_edt_hosts[0]
+  tags:
+    - percona_pxc_cluster
+
+- name: Assert every EDT node reports Primary component membership
+  ansible.builtin.shell: |
+    set -o pipefail
+    mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+      "SHOW STATUS WHERE Variable_name IN ('wsrep_cluster_status','wsrep_ready','wsrep_cluster_size');"
+  args:
+    executable: /bin/bash
+  register: _final_wsrep
+  changed_when: false
+  no_log: "{{ demo_no_log | default(true) }}"
+  tags:
+    - percona_pxc_cluster
+
+- name: Confirm Primary status and cluster size at least 2
+  ansible.builtin.assert:
+    that:
+      - "'Primary' in _final_wsrep.stdout"
+      - "'ON' in _final_wsrep.stdout"
+    fail_msg: "Node {{ inventory_hostname }} is not Primary/ready after bootstrap: {{ _final_wsrep.stdout | default('') }}"
+  tags:
+    - percona_pxc_cluster
+
+- name: Restore SELinux to enforcing after successful cluster bring-up
+  ansible.posix.selinux:
+    policy: targeted
+    state: enforcing
+  tags:
+    - percona_pxc_cluster

@@ -1,0 +1,35 @@
+[defaults]
+inventory = inventory.yml
+roles_path = roles
+collections_path = collections
+interpreter_python = auto_silent
+
+# Disable host key checking for PoC purposes. Tighten before any production use.
+host_key_checking = False
+
+retry_files_save_path = /tmp
+
+stdout_callback = ansible.builtin.default
+result_format = yaml
+
+# Keep forks conservative: every data-plane play in this artifact restarts
+# production-adjacent database nodes with serial: 1 by design.
+forks = 5
+timeout = 30
+deprecation_warnings = False
+
+[galaxy]
+server_list = automation_hub_certified, automation_hub_validated, galaxy
+
+[galaxy_server.automation_hub_certified]
+url=https://console.redhat.com/api/automation-hub/content/published/
+auth_url=https://sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/token
+token=<token>
+
+[galaxy_server.automation_hub_validated]
+url=https://console.redhat.com/api/automation-hub/content/validated/
+auth_url=https://sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/token
+token=<token>
+
+[galaxy_server.galaxy]
+url=https://galaxy.ansible.com/

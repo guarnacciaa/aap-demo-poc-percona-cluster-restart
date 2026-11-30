@@ -1,0 +1,27 @@
+---
+# Controller inventory for the Percona Cluster Management PoC.
+#
+# Hosts and groups are NOT declared here. They are built at CasC-apply time
+# from percona_hosts in demo_variables.yml (see aap_config.yml pre_tasks):
+# that keeps a single editable source of truth and avoids duplicating FQDNs
+# in a committed inventory.yml / SCM inventory source.
+controller_inventories:
+  - name: "{{ demo_inventory_name }}"
+    organization: "{{ demo_organization_name }}"
+    description: >-
+      Percona cluster hosts (site x edt/garbd/ext_replica/int_replica;
+      two replicas per EXT/INT vertical) sourced from percona_hosts in
+      demo_variables.yml
+    variables:
+      # Injected onto every host via inventory-level vars. AAP Machine
+      # credential still supplies auth; these mirror CLI inventory defaults.
+      ansible_user: "{{ adm_username }}"
+      ansible_become: true
+      ansible_become_method: sudo
+    state: present
+
+# Populated by playbooks/aap_config.yml (and generate_local_inventory.yml)
+# from percona_hosts. Empty defaults keep group_vars load safe before the
+# pre_tasks set_fact runs.
+controller_hosts: []
+controller_groups: []

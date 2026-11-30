@@ -1,0 +1,7 @@
+---
+# Defaults for percona_pxc_install.
+percona_release_rpm_url: https://repo.percona.com/yum/percona-release-latest.noarch.rpm
+percona_pxc_package: percona-xtradb-cluster
+percona_ssl_cert_dir: /etc/mysql/certs
+percona_ssl_staging_dir: /tmp/percona-pxc-lab-certs
+percona_root_password: CHANGE_ME

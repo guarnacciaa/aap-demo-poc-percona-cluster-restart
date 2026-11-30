@@ -1,0 +1,6 @@
+# Managed by Ansible (percona_garbd). Sourced by the garb systemd unit.
+# https://docs.percona.com/percona-xtradb-cluster/8.0/garbd-howto.html
+
+GALERA_NODES="{{ percona_garbd_nodes }}"
+GALERA_GROUP="{{ percona_cluster_name }}"
+GALERA_OPTIONS="socket.ssl=YES;socket.ssl_key={{ percona_ssl_cert_dir }}/server-key.pem;socket.ssl_cert={{ percona_ssl_cert_dir }}/server-cert.pem;socket.ssl_ca={{ percona_ssl_cert_dir }}/ca.pem;socket.ssl_cipher={{ percona_garbd_ssl_cipher }}"

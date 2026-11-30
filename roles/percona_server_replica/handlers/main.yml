@@ -1,0 +1,6 @@
+---
+# Handlers for percona_server_replica.
+- name: Restart mysqld on replica
+  ansible.builtin.service:
+    name: mysqld
+    state: restarted

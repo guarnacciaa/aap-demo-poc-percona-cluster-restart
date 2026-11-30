@@ -1,0 +1,6 @@
+---
+controller_labels:
+  - name: Preflight
+    organization: "{{ demo_organization_name }}"
+  - name: "{{ demo_label_name }}"
+    organization: "{{ demo_organization_name }}"

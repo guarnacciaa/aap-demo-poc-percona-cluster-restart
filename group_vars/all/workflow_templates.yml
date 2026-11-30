@@ -1,0 +1,118 @@
+---
+# Workflow templates for the Percona Cluster Management PoC.
+controller_workflows:
+  # Single approval gate before any node is touched. After approval the
+  # selected architecture (PA or PB) is restarted vertical by vertical:
+  #   INT replicas → EXT replicas → EDT Galera masters
+  # Async replicas first keeps EDT writable while exposure verticals roll;
+  # EDT last follows PXC one-node-at-a-time practice on the source cluster
+  # (https://docs.percona.com/percona-xtradb-cluster/8.0/restarting-nodes.html).
+  - name: "WF - Percona Cluster Maintenance"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    labels:
+      - "{{ demo_label_name }}"
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: "Selection applies to the approval gate and every restart node below."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    workflow_nodes:
+      # ansible.controller schema expects type: workflow_approval (not
+      # workflow_approval_template).
+      - identifier: approval_gate
+        unified_job_template:
+          type: workflow_approval
+          name: "Approve Percona Cluster Maintenance"
+          description: >-
+            Manual go/no-go before any node on the selected architecture is
+            touched. Approver RBAC is configured on this node in the
+            Controller UI; document the agreed timeout in docs/procedures.md.
+          timeout: 3600
+        related:
+          success_nodes:
+            - identifier: restart_int
+      - identifier: restart_int
+        unified_job_template:
+          name: "Percona INT Replica Restart"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related:
+          success_nodes:
+            - identifier: restart_ext
+      - identifier: restart_ext
+        unified_job_template:
+          name: "Percona EXT Replica Restart"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related:
+          success_nodes:
+            - identifier: restart_edt
+      - identifier: restart_edt
+        unified_job_template:
+          name: "Percona Master Rolling Restart"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related: {}
+    state: present
+
+  # Independent, standalone suite -- not wired as a prerequisite of the
+  # workflow above. Operators run it on demand before/after a restart.
+  - name: "WF - Preflight Checks"
+    organization: "{{ demo_organization_name }}"
+    inventory: "{{ demo_inventory_name }}"
+    labels:
+      - "{{ demo_label_name }}"
+      - Preflight
+    survey_enabled: true
+    survey_spec:
+      name: "Target architecture"
+      description: "Selection applies to every check node below."
+      spec:
+        - question_name: "Target architecture"
+          variable: "target_site"
+          type: "multiplechoice"
+          choices: [pa, pb]
+          default: pa
+          required: true
+    workflow_nodes:
+      # Parallel root nodes: no check here is a genuine prerequisite of
+      # another.
+      - identifier: preflight_connectivity
+        unified_job_template:
+          name: "Preflight - Connectivity"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related: {}
+      - identifier: preflight_credentials
+        unified_job_template:
+          name: "Preflight - Credentials and Sudo"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related: {}
+      - identifier: preflight_login_path
+        unified_job_template:
+          name: "Preflight - MySQL Login Path"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related: {}
+      - identifier: preflight_quorum
+        unified_job_template:
+          name: "Preflight - Percona Cluster Quorum"
+          organization:
+            name: "{{ demo_organization_name }}"
+          type: job_template
+        related: {}
+    state: present

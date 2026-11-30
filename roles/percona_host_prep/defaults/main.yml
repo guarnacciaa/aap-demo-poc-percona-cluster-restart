@@ -1,0 +1,16 @@
+---
+# Defaults for percona_host_prep.
+# Firewall ports required by Percona XtraDB Cluster on RHEL.
+# https://docs.percona.com/percona-xtradb-cluster/8.0/yum.html
+percona_pxc_firewall_ports:
+  - 3306/tcp
+  - 4444/tcp
+  - 4567/tcp
+  - 4567/udp
+  - 4568/tcp
+
+# Supported major releases for Percona XtraDB Cluster / Server 8.0.
+# PXC 8.0 does not support RHEL 10.
+percona_supported_os_major_versions:
+  - "8"
+  - "9"

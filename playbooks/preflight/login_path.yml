@@ -1,0 +1,34 @@
+# Description: Preflight check -- confirms the mysql/mysqladmin
+# --login-path (per-host override in percona_login_path_by_host, else
+# hostname minus trailing number) resolves and authenticates on every
+# EDT, EXT, and INT host in the selected architecture, before a restart
+# is attempted. Strictly read-only.
+#
+# .mylogin.cnf is owned by the ADM SSH user (ansible_user). Job templates
+# often enable privilege escalation, which defaults become_user to root and
+# makes mysql miss the login-path (ERROR 1045, "using password: NO") --
+# jobs 498/499/505/506 even after become: false alone. Explicitly become
+# the connection user so HOME/.mylogin.cnf resolves correctly.
+---
+- name: "Preflight: MySQL login path"
+  hosts: "{{ target_site }}_edt,{{ target_site }}_ext_replica,{{ target_site }}_int_replica"
+  become: true
+  become_user: "{{ ansible_user }}"
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars:
+    # Same resolution as roles/percona_*_restart and percona_login_path.
+    percona_login_path: >-
+      {{ (percona_login_path_by_host | default({})).get(
+           inventory_hostname,
+           (inventory_hostname.split('.')[0]) | regex_replace('[0-9]+$', '')
+         ) }}
+
+  tasks:
+    - name: Ping MySQL via the configured login path
+      ansible.builtin.command:
+        cmd: "mysqladmin --login-path={{ percona_login_path }} ping"
+      register: percona_login_path_ping
+      changed_when: false
+      failed_when: "'mysqld is alive' not in percona_login_path_ping.stdout"

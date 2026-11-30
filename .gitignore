@@ -1,0 +1,11 @@
+vault.yml
+group_vars/all/demo_variables.yml
+# Generated from percona_hosts in demo_variables.yml (see
+# playbooks/generate_local_inventory.yml / aap_config.yml).
+inventory.yml
+collections/ansible_collections/
+*.retry
+__pycache__/
+*.pyc
+ansible.cfg
+.ansible/

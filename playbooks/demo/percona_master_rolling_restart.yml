@@ -1,0 +1,55 @@
+# Description: Rolling-restart every EDT (primary) Percona XtraDB Cluster
+# master node of the selected architecture, one at a time, with
+# cluster-quorum validation gating each next node on the previous node's
+# success. Host count follows percona_edt_quorum_topology: 2 masters when
+# using garbd, or 3 masters when using third_master.
+#
+# This scenario simulates a restart performed after an OS patching
+# activity, so "restart" here means a full OS-level reboot of the node
+# (not only a mysql/mysql@bootstrap service bounce) -- see
+# roles/percona_master_restart for how this differs from the narrower
+# Percona documentation on restarting a cluster node
+# (https://docs.percona.com/percona-xtradb-cluster/8.0/restarting-nodes.html).
+#
+# Maintenance order for the full site (see workflow_templates.yml):
+#   1. INT replicas  2. EXT replicas  3. EDT Galera masters (this playbook)
+# EDT runs last so async replicas are already healthy before the Galera
+# source tier is rolled. Within EDT, restart one peer at a time and wait
+# for Primary/Synced before the next node (official PXC rolling practice).
+#
+# Scope selection: target_site (pa/pb) is supplied as an extra_var by the
+# job template's survey (see group_vars/all/job_templates.yml). Using it
+# directly in `hosts:` works because extra_vars are resolved before
+# play/host-pattern parsing in ansible-core.
+#
+# Safety: order: inventory guarantees Node 1 (listed first in the
+# pa_edt/pb_edt group) is always restarted and fully validated before
+# Node 2 (and Node 3 when present). serial: 1 processes one master at a
+# time; any_errors_fatal: true stops the whole run the moment one node
+# fails to rejoin the Primary component, rather than restarting the next
+# master against a cluster that may already be out of quorum.
+---
+- name: Rolling-restart the EDT primary master nodes
+  hosts: "{{ target_site }}_edt"
+  become: true
+  gather_facts: true
+  order: inventory
+  serial: 1
+  any_errors_fatal: true
+
+  collections:
+    - ansible.builtin
+
+  vars_files:
+    # Only resolves when this playbook is run standalone from the CLI
+    # against a local checkout. When AAP launches this as a job template
+    # from the Project's Git-synced checkout, neither file exists there --
+    # the job template's extra_vars (job_templates.yml) carry the
+    # equivalent values instead. Keep this vars_files entry regardless;
+    # removing it would break standalone runs.
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+
+  roles:
+    # Path relative to this playbook so AAP resolves roles/ without a committed ansible.cfg.
+    - role: "{{ playbook_dir }}/../../roles/percona_master_restart"

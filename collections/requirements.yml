@@ -1,0 +1,20 @@
+---
+# Collection dependencies for the Percona Cluster Management PoC.
+# ansible.builtin is assumed and not listed.
+collections:
+  # Configuration as Code for AAP Controller objects.
+  # NOTE: validated content (not certified) -- no certified alternative exists
+  # at this level of Controller CaC coverage.
+  - name: infra.aap_configuration
+
+  # Direct Controller API modules, used only in aap_cleanup.yml and in the
+  # organization-deletion guard (ansible.controller.controller_api lookup).
+  - name: ansible.controller
+
+  # ansible.posix is referenced for service-state primitives across roles.
+  # Every MySQL/Percona status check uses the mysql/mysqladmin CLI directly
+  # via --login-path, not the ansible.mysql collection modules -- see
+  # roles/percona_master_restart/tasks/main.yml for why.
+  - name: ansible.posix
+
+roles: []

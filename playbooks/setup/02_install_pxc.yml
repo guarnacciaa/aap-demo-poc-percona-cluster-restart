@@ -1,0 +1,205 @@
+# Description: Lab setup step 02 -- install Percona XtraDB Cluster on every
+# EDT master (2 when topology is garbd, 3 when third_master), generate a
+# shared TLS cert set on the first EDT host, and distribute the same
+# certificates to every EDT node (required because
+# pxc-encrypt-cluster-traffic defaults ON). Later setup (garbd, when used)
+# pulls certs from the first EDT host so material persists across AAP job
+# runs.
+---
+- name: Install Percona XtraDB Cluster packages on EDT masters
+  hosts: "{{ target_site }}_edt"
+  become: true
+  gather_facts: true
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Install the Percona release package
+      ansible.builtin.dnf:
+        name: https://repo.percona.com/yum/percona-release-latest.noarch.rpm
+        state: present
+        disable_gpg_check: true
+      tags:
+        - setup
+        - pxc_install
+
+    - name: Enable only the PXC 80 and tools repositories
+      ansible.builtin.command:
+        cmd: "{{ item }}"
+      loop:
+        - percona-release enable-only pxc-80 release
+        - percona-release enable tools release
+      changed_when: true
+      tags:
+        - setup
+        - pxc_install
+
+    - name: Install Percona XtraDB Cluster
+      ansible.builtin.dnf:
+        name: percona-xtradb-cluster
+        state: present
+      tags:
+        - setup
+        - pxc_install
+
+- name: Generate shared PXC TLS material on the first EDT host
+  hosts: "{{ groups[target_site ~ '_edt'][0] }}"
+  become: true
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Ensure the TLS certificate directory exists
+      ansible.builtin.file:
+        path: "{{ percona_ssl_cert_dir }}"
+        state: directory
+        owner: mysql
+        group: mysql
+        mode: "0750"
+      tags:
+        - setup
+        - pxc_install
+
+    - name: Generate CA key when missing
+      ansible.builtin.command:
+        cmd: openssl genrsa -out {{ percona_ssl_cert_dir }}/ca-key.pem 2048
+        creates: "{{ percona_ssl_cert_dir }}/ca-key.pem"
+      tags:
+        - setup
+        - pxc_install
+
+    - name: Generate CA certificate when missing
+      ansible.builtin.command:
+        cmd: >-
+          openssl req -new -x509 -nodes -days 3650
+          -subj "/CN=Percona Lab CA"
+          -key {{ percona_ssl_cert_dir }}/ca-key.pem
+          -out {{ percona_ssl_cert_dir }}/ca.pem
+        creates: "{{ percona_ssl_cert_dir }}/ca.pem"
+      tags:
+        - setup
+        - pxc_install
+
+    - name: Generate server key and CSR when missing
+      ansible.builtin.command:
+        cmd: >-
+          openssl req -newkey rsa:2048 -days 3650 -nodes
+          -subj "/CN=percona-lab-node"
+          -keyout {{ percona_ssl_cert_dir }}/server-key.pem
+          -out {{ percona_ssl_cert_dir }}/server-req.pem
+        creates: "{{ percona_ssl_cert_dir }}/server-key.pem"
+      tags:
+        - setup
+        - pxc_install
+
+    - name: Remove passphrase from server key
+      ansible.builtin.command:
+        cmd: >-
+          openssl rsa -in {{ percona_ssl_cert_dir }}/server-key.pem
+          -out {{ percona_ssl_cert_dir }}/server-key.pem
+      changed_when: false
+      tags:
+        - setup
+        - pxc_install
+
+    - name: Sign the server certificate when missing
+      ansible.builtin.command:
+        cmd: >-
+          openssl x509 -req -in {{ percona_ssl_cert_dir }}/server-req.pem
+          -days 3650 -CA {{ percona_ssl_cert_dir }}/ca.pem
+          -CAkey {{ percona_ssl_cert_dir }}/ca-key.pem -set_serial 01
+          -out {{ percona_ssl_cert_dir }}/server-cert.pem
+        creates: "{{ percona_ssl_cert_dir }}/server-cert.pem"
+      tags:
+        - setup
+        - pxc_install
+
+    - name: Fix ownership on generated certificate files
+      ansible.builtin.file:
+        path: "{{ percona_ssl_cert_dir }}/{{ item }}"
+        owner: mysql
+        group: mysql
+        mode: "0640"
+      loop:
+        - ca.pem
+        - ca-key.pem
+        - server-cert.pem
+        - server-key.pem
+      tags:
+        - setup
+        - pxc_install
+
+- name: Distribute shared certificates to remaining EDT nodes
+  hosts: "{{ target_site }}_edt"
+  become: true
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  vars:
+    percona_cert_source_host: "{{ groups[target_site ~ '_edt'][0] }}"
+  tasks:
+    - name: Slurp shared certificates from the cert source host
+      ansible.builtin.slurp:
+        src: "{{ percona_ssl_cert_dir }}/{{ item }}"
+      delegate_to: "{{ percona_cert_source_host }}"
+      register: _pxc_certs
+      loop:
+        - ca.pem
+        - server-cert.pem
+        - server-key.pem
+      run_once: true
+      tags:
+        - setup
+        - pxc_install
+
+    - name: Cache slurped certificate blobs for this play
+      ansible.builtin.set_fact:
+        percona_cert_results: "{{ _pxc_certs.results }}"
+      run_once: true
+      tags:
+        - setup
+        - pxc_install
+
+    - name: Ensure the TLS certificate directory exists on joiners
+      ansible.builtin.file:
+        path: "{{ percona_ssl_cert_dir }}"
+        state: directory
+        owner: mysql
+        group: mysql
+        mode: "0750"
+      when: inventory_hostname != percona_cert_source_host
+      tags:
+        - setup
+        - pxc_install
+
+    - name: Deploy shared certificates onto joiner EDT nodes
+      ansible.builtin.copy:
+        content: "{{ item.content | b64decode }}"
+        dest: "{{ percona_ssl_cert_dir }}/{{ item.item }}"
+        owner: mysql
+        group: mysql
+        mode: "0640"
+      loop: "{{ hostvars[groups[target_site ~ '_edt'][0]].percona_cert_results }}"
+      when: inventory_hostname != percona_cert_source_host
+      no_log: "{{ demo_no_log | default(true) }}"
+      tags:
+        - setup
+        - pxc_install
+
+    - name: Restore SELinux context on certificate files
+      ansible.builtin.command:
+        cmd: "restorecon -v {{ percona_ssl_cert_dir }}/*"
+      register: _restorecon_certs
+      changed_when: _restorecon_certs.stdout | length > 0
+      failed_when: false
+      tags:
+        - setup
+        - pxc_install

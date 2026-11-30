@@ -1,0 +1,261 @@
+# Description: Lab setup step 03 -- configure /etc/my.cnf on EDT nodes,
+# bootstrap node 1 with mysql@bootstrap, join remaining nodes, then normalize
+# node 1 onto mysql.service. Restores SELinux enforcing when healthy.
+# Plays are ordered deliberately (do not collapse into a single serial play).
+---
+- name: Gather facts across all EDT peers
+  hosts: "{{ target_site }}_edt"
+  become: true
+  gather_facts: true
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+
+- name: Deploy cluster configuration on every EDT node
+  hosts: "{{ target_site }}_edt"
+  become: true
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Resolve ordered EDT inventory hosts
+      ansible.builtin.set_fact:
+        percona_edt_hosts: "{{ groups[target_site ~ '_edt'] }}"
+        percona_cluster_address_list: >-
+          {{
+            groups[target_site ~ '_edt']
+            | map('extract', hostvars, 'ansible_default_ipv4')
+            | map(attribute='address')
+            | list
+            | join(',')
+          }}
+        percona_server_id: "{{ (groups[target_site ~ '_edt'].index(inventory_hostname) | int) + 1 }}"
+        percona_wsrep_provider: /usr/lib64/galera4/libgalera_smm.so
+      tags:
+        - setup
+        - pxc_cluster
+
+    - name: Ensure MySQL units are stopped before writing configuration
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+      loop:
+        - mysql.service
+        - mysql@bootstrap.service
+      failed_when: false
+      tags:
+        - setup
+        - pxc_cluster
+
+    - name: Deploy /etc/my.cnf for this PXC node
+      ansible.builtin.template:
+        src: ../../roles/percona_pxc_cluster/templates/my.cnf.j2
+        dest: /etc/my.cnf
+        owner: root
+        group: root
+        mode: "0644"
+      tags:
+        - setup
+        - pxc_cluster
+
+- name: Bootstrap the first EDT node
+  hosts: "{{ groups[target_site ~ '_edt'][0] }}"
+  become: true
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Start mysql@bootstrap on the first EDT node
+      ansible.builtin.systemd_service:
+        name: mysql@bootstrap.service
+        state: started
+      tags:
+        - setup
+        - pxc_cluster
+
+    # PXC 8.0 logs a one-time temporary root password on first start. SHOW STATUS
+    # below needs a working root login, so rotate to the vault password before
+    # waiting on wsrep. Re-runs take the else branch when the vault password
+    # already works. Do not query wsrep until this succeeds.
+    - name: Set root password from temporary install password when present
+      ansible.builtin.shell: |
+        set -o pipefail
+        TEMP=$(grep 'temporary password' /var/log/mysqld.log | tail -1 | awk '{print $NF}')
+        if mysql -uroot -p'{{ percona_root_password }}' -e "SELECT 1;" >/dev/null 2>&1; then
+          echo OK
+        elif [ -n "${TEMP}" ]; then
+          mysql -uroot -p"${TEMP}" --connect-expired-password -e \
+            "ALTER USER 'root'@'localhost' IDENTIFIED BY '{{ percona_root_password }}';" && echo CHANGED
+        else
+          echo "No vault root password match and no temporary password in mysqld.log" >&2
+          exit 1
+        fi
+      args:
+        executable: /bin/bash
+      register: _root_pw
+      retries: 30
+      delay: 5
+      until: _root_pw.rc == 0
+      changed_when: "'CHANGED' in _root_pw.stdout"
+      no_log: "{{ demo_no_log | default(true) }}"
+      tags:
+        - setup
+        - pxc_cluster
+
+    - name: Wait for bootstrap node Primary/Synced
+      ansible.builtin.shell: |
+        set -o pipefail
+        mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+          "SHOW STATUS LIKE 'wsrep_cluster_status'; SHOW STATUS LIKE 'wsrep_ready'; SHOW STATUS LIKE 'wsrep_local_state_comment';"
+      args:
+        executable: /bin/bash
+      register: _bootstrap_wsrep
+      retries: 30
+      delay: 5
+      until:
+        - "'Primary' in _bootstrap_wsrep.stdout"
+        - "'ON' in _bootstrap_wsrep.stdout"
+        - "'Synced' in _bootstrap_wsrep.stdout"
+      changed_when: false
+      no_log: "{{ demo_no_log | default(true) }}"
+      tags:
+        - setup
+        - pxc_cluster
+
+- name: Join remaining EDT nodes
+  hosts: "{{ target_site }}_edt"
+  become: true
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Start mysql.service on joiner EDT nodes
+      ansible.builtin.systemd_service:
+        name: mysql.service
+        state: started
+        enabled: true
+      when: inventory_hostname != groups[target_site ~ '_edt'][0]
+      tags:
+        - setup
+        - pxc_cluster
+
+    - name: Wait for joiner nodes to reach Synced
+      ansible.builtin.shell: |
+        set -o pipefail
+        mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+          "SHOW STATUS LIKE 'wsrep_local_state_comment';"
+      args:
+        executable: /bin/bash
+      register: _joiner_wsrep
+      retries: 60
+      delay: 10
+      until: "'Synced' in _joiner_wsrep.stdout"
+      changed_when: false
+      no_log: "{{ demo_no_log | default(true) }}"
+      when: inventory_hostname != groups[target_site ~ '_edt'][0]
+      tags:
+        - setup
+        - pxc_cluster
+
+- name: Normalize bootstrap node onto mysql.service
+  hosts: "{{ groups[target_site ~ '_edt'][0] }}"
+  become: true
+  gather_facts: false
+  collections:
+    - ansible.builtin
+    - ansible.posix
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  tasks:
+    - name: Stop mysql@bootstrap on the first node
+      ansible.builtin.systemd_service:
+        name: mysql@bootstrap.service
+        state: stopped
+      tags:
+        - setup
+        - pxc_cluster
+
+    - name: Start mysql.service on the first node as a normal member
+      ansible.builtin.systemd_service:
+        name: mysql.service
+        state: started
+        enabled: true
+      tags:
+        - setup
+        - pxc_cluster
+
+    - name: Assert the first node rejoined as Primary
+      ansible.builtin.shell: |
+        set -o pipefail
+        mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+          "SHOW STATUS WHERE Variable_name IN ('wsrep_cluster_status','wsrep_ready');"
+      args:
+        executable: /bin/bash
+      register: _final_wsrep
+      retries: 30
+      delay: 5
+      until:
+        - "'Primary' in _final_wsrep.stdout"
+        - "'ON' in _final_wsrep.stdout"
+      changed_when: false
+      no_log: "{{ demo_no_log | default(true) }}"
+      tags:
+        - setup
+        - pxc_cluster
+
+    - name: Restore SELinux to enforcing after cluster bring-up
+      ansible.posix.selinux:
+        policy: targeted
+        state: enforcing
+      tags:
+        - setup
+        - pxc_cluster
+
+# Create the async replication user here (not in the garbd step) so both
+# quorum topologies -- garbd and third_master -- have the user before
+# Setup - Install Replicas runs. Galera replicates the GRANT to every EDT
+# member once it is created on any Primary node.
+- name: Ensure the async replication user exists on the EDT cluster
+  hosts: "{{ groups[target_site ~ '_edt'][0] }}"
+  become: true
+  gather_facts: false
+  collections:
+    - ansible.builtin
+  vars_files:
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+  tasks:
+    # mysql_native_password: async replicas connect over plain TCP without
+    # TLS. caching_sha2_password (8.0 default) requires SSL or
+    # GET_SOURCE_PUBLIC_KEY and its auth cache is not Galera-replicated, so
+    # INT→EDT[1] fails with Last_IO_Errno 2061 while EXT→EDT[0] can succeed.
+    - name: Create the async replication user on the EDT cluster
+      ansible.builtin.shell: |
+        set -o pipefail
+        mysql -uroot -p'{{ percona_root_password }}' <<SQL
+        CREATE USER IF NOT EXISTS '{{ percona_repl_user }}'@'%'
+          IDENTIFIED WITH mysql_native_password BY '{{ percona_repl_password }}';
+        ALTER USER '{{ percona_repl_user }}'@'%'
+          IDENTIFIED WITH mysql_native_password BY '{{ percona_repl_password }}';
+        GRANT REPLICATION SLAVE ON *.* TO '{{ percona_repl_user }}'@'%';
+        FLUSH PRIVILEGES;
+        SQL
+      args:
+        executable: /bin/bash
+      no_log: "{{ demo_no_log | default(true) }}"
+      changed_when: true
+      tags:
+        - setup
+        - pxc_cluster

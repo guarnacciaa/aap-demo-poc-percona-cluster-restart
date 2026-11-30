@@ -1,0 +1,13 @@
+# Description: Preflight check -- confirms every EDT, EXT, and INT host in
+# the selected architecture is reachable over SSH before a restart is
+# attempted. Strictly read-only; fails fast on the first unreachable host.
+---
+- name: "Preflight: host connectivity"
+  hosts: "{{ target_site }}_edt,{{ target_site }}_ext_replica,{{ target_site }}_int_replica"
+  gather_facts: false
+  collections:
+    - ansible.builtin
+
+  tasks:
+    - name: Ping every targeted host
+      ansible.builtin.ping:

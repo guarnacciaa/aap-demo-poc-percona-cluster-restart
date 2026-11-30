@@ -1,0 +1,220 @@
+# ============================================================================
+# DEMO CONFIGURATION VARIABLES (EXAMPLE) -- Percona Cluster Management
+# ============================================================================
+# Copy this file to demo_variables.yml and edit for your environment.
+# demo_variables.yml is gitignored so it is not overwritten on git pull, and
+# is never seen by AAP-launched job templates (only aap_config.yml/
+# aap_cleanup.yml load it directly). Every runtime-consumed value must
+# therefore also be baked into job_templates.yml / job_templates_infra.yml
+# extra_vars (non-secrets and lab Percona passwords) or into an AAP
+# Credential via credentials.yml (ADM Machine auth).
+#
+# Banner legend (deployment modes):
+#   [ALWAYS REQUIRED]  -- needed in both lab/dev and customer/PoC modes
+#   [LAB/DEV ONLY]     -- used only when demo_manage_infrastructure is true
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# Flags
+# ----------------------------------------------------------------------------
+# [ALWAYS REQUIRED]
+# Set to true to hide sensitive task output (e.g. passwords); false for PoC
+# visibility while validating the automation end to end.
+demo_no_log: false
+
+# [ALWAYS REQUIRED]
+# true  (lab/dev, default): CasC also creates lab setup/teardown job templates
+#       and workflows that install and configure Percona on bring-your-own
+#       RHEL 8/9 hosts.
+# false (customer/PoC): CasC creates only the maintenance/preflight scenario
+#       objects; target hosts are assumed to already run Percona.
+demo_manage_infrastructure: true
+
+# ----------------------------------------------------------------------------
+# Vault variable mappings
+# ----------------------------------------------------------------------------
+# [ALWAYS REQUIRED]
+controller_username: "{{ vault_controller_username }}"
+controller_password: "{{ vault_controller_password }}"
+
+# [LAB/DEV ONLY] -- mapped always so setup playbooks can load them when the
+# flag is true; ignored by scenario playbooks in customer/PoC mode.
+percona_root_password: "{{ vault_percona_root_password }}"
+percona_repl_password: "{{ vault_percona_repl_password }}"
+percona_login_path_password: "{{ vault_percona_login_path_password }}"
+
+# ----------------------------------------------------------------------------
+# AAP connection
+# ----------------------------------------------------------------------------
+# [ALWAYS REQUIRED]
+aap_hostname: CHANGE_ME
+aap_username: "{{ controller_username }}"
+aap_password: "{{ controller_password }}"
+aap_validate_certs: false
+# Controller REST API path prefix when calling through Platform Gateway (AAP 2.5+).
+aap_controller_api_prefix: /api/controller/v2
+
+# ----------------------------------------------------------------------------
+# Demo identity
+# ----------------------------------------------------------------------------
+# [ALWAYS REQUIRED]
+# Unique across every sibling artifact.
+demo_organization_name: "PoC Percona Cluster Management"
+demo_organization_description: "PoC: site (PA/PB) rolling restart — INT replicas, then EXT replicas, then EDT Galera masters"
+demo_project_name: "PoC Percona Cluster Management Playbooks"
+demo_label_name: "PoC Percona Cluster Management"
+demo_inventory_name: "PoC Percona Cluster Inventory"
+
+# ----------------------------------------------------------------------------
+# Git repository configuration
+# ----------------------------------------------------------------------------
+# [ALWAYS REQUIRED]
+# Choose ONE of the following options based on your Git hosting platform:
+#
+# OPTION A: GitHub
+#   demo_project_scm_url: https://github.com/YOUR_USERNAME/aap-demo-poc-percona-cluster-restart.git
+#
+# OPTION B: Gitea (self-hosted)
+#   demo_project_scm_url: https://your-gitea.example.com/YOUR_USERNAME/aap-demo-poc-percona-cluster-restart.git
+#
+# OPTION C: GitLab
+#   demo_project_scm_url: https://gitlab.com/YOUR_USERNAME/aap-demo-poc-percona-cluster-restart.git
+#
+demo_project_scm_url: CHANGE_ME_GIT_REPO_URL
+demo_project_scm_branch: main
+
+# ----------------------------------------------------------------------------
+# Credential names
+# ----------------------------------------------------------------------------
+# [ALWAYS REQUIRED]
+# ADM username for SSH/become on target hosts (NOPASSWD sudo expected).
+# Machine credential auth secret lives in vault.yml: vault_adm_password
+# (default) or optionally vault_adm_ssh_private_key -- see credentials.yml.
+adm_username: CHANGE_ME_ADM_USERNAME
+
+# ----------------------------------------------------------------------------
+# Target hosts
+# ----------------------------------------------------------------------------
+# [ALWAYS REQUIRED]
+# Single source of truth for every managed host. CasC creates the Controller
+# inventory (hosts + groups) from this map; the local inventory.yml used by
+# CLI runs is generated from the same map (see playbooks/aap_config.yml and
+# playbooks/generate_local_inventory.yml). Do not edit inventory.yml by hand.
+#
+# Shape: site (pa|pb) -> role (edt|garbd|ext_replica|int_replica) -> host list
+# Each exposure vertical (EXT, INT) has two async replica DB hosts so a
+# rolling restart can keep one replica up while the other reboots.
+# EDT list order matters: the master rolling restart uses `order: inventory`,
+# so list node 1 before node 2 (and node 3 when using third_master) in every
+# edt group. Replica list order is the rolling order within that vertical.
+#
+# Fill hosts to match percona_edt_quorum_topology (see below):
+#   garbd         -- pa.edt: 2 FQDNs; pa.garbd: 1 FQDN
+#   third_master  -- pa.edt: 3 FQDNs; pa.garbd: leave CHANGE_ME_* (unused)
+# Plus 2 EXT + 2 INT replica FQDNs per site (PoC / customer shape). Leave
+# unused slots as CHANGE_ME_* so CasC and the generated local inventory skip
+# creating/targeting them (a leaner lab may fill only the first replica).
+percona_hosts:
+  pa:
+    edt:
+      - CHANGE_ME_PA_EDT_DB1
+      - CHANGE_ME_PA_EDT_DB2
+      # Only used when percona_edt_quorum_topology: third_master
+      - CHANGE_ME_PA_EDT_DB3
+    garbd:
+      # Only used when percona_edt_quorum_topology: garbd
+      - CHANGE_ME_PA_GARBD1
+    ext_replica:
+      - CHANGE_ME_PA_EXT_DB1
+      - CHANGE_ME_PA_EXT_DB2
+    int_replica:
+      - CHANGE_ME_PA_INT_DB1
+      - CHANGE_ME_PA_INT_DB2
+  pb:
+    edt:
+      - CHANGE_ME_PB_EDT_DB1
+      - CHANGE_ME_PB_EDT_DB2
+      - CHANGE_ME_PB_EDT_DB3
+    garbd:
+      - CHANGE_ME_PB_GARBD1
+    ext_replica:
+      - CHANGE_ME_PB_EXT_DB1
+      - CHANGE_ME_PB_EXT_DB2
+    int_replica:
+      - CHANGE_ME_PB_INT_DB1
+      - CHANGE_ME_PB_INT_DB2
+
+# ----------------------------------------------------------------------------
+# Scenario variables (Percona Cluster Management)
+# ----------------------------------------------------------------------------
+# [ALWAYS REQUIRED]
+# How the EDT Galera cluster keeps an odd voting set (rule of 3s).
+# Choose ONE topology before filling percona_hosts and applying CasC:
+#
+#   garbd         -- 2 PXC data nodes + 1 Galera Arbitrator (lab installs
+#                    garbd). Default; matches a lean 2-master customer pair.
+#   third_master  -- 3 PXC data nodes, no garbd. Lab installs PXC on all
+#                    three edt hosts; Setup/Teardown - Garbd become no-ops.
+#
+# Quorum checks assert wsrep_cluster_status == Primary and
+# wsrep_cluster_size >= 2 (still Primary while one member is down).
+# https://docs.percona.com/percona-xtradb-cluster/8.0/failover.html
+# https://docs.percona.com/percona-xtradb-cluster/8.0/garbd-howto.html
+percona_edt_quorum_topology: garbd
+
+# [ALWAYS REQUIRED]
+# systemd unit names per vertical (omit the ".service" suffix). Defaults
+# match stock Percona 8.0 on RHEL: PXC masters use "mysql" (+ optional
+# "mysql@bootstrap" on the first bootstrap node); async replicas use
+# "mysqld". Override when a customer environment uses different unit
+# names -- then re-run aap_config.yml so job template extra_vars update.
+percona_edt_service_name: mysql
+percona_edt_bootstrap_service_name: mysql@bootstrap
+percona_int_replica_service_name: mysqld
+percona_ext_replica_service_name: mysqld
+
+# [ALWAYS REQUIRED]
+# Optional mysql_config_editor login-path name overrides, keyed by the
+# same FQDN used in percona_hosts. Hosts omitted here (or leave the map
+# empty) keep the stock convention: short hostname with trailing digits
+# stripped (pa-edt-db1.example.com -> pa-edt-db). Fill entries when the
+# customer environment already uses different login-path names -- then
+# re-run aap_config.yml so job template extra_vars update.
+percona_login_path_by_host: {}
+# Example:
+# percona_login_path_by_host:
+#   pa-edt-db1.example.com: custom-edt-path
+#   pa-ext-db1.example.com: custom-ext-path
+
+# ----------------------------------------------------------------------------
+# Setup variables (playbooks/setup/) -- [LAB/DEV ONLY]
+# ----------------------------------------------------------------------------
+# Galera / PXC cluster name shared by EDT nodes and garbd.
+percona_cluster_name: pxc-lab-cluster
+
+# SST method required by PXC 8.0 (xtrabackup-v2).
+percona_sst_method: xtrabackup-v2
+
+# Directory for shared TLS material used by pxc-encrypt-cluster-traffic
+# (ON by default in PXC 8.0).
+# https://docs.percona.com/percona-xtradb-cluster/8.0/encrypt-traffic.html
+percona_ssl_cert_dir: /etc/mysql/certs
+
+# Local staging directory (control node / execution node) where setup
+# generates a one-time CA + server cert set before distributing it.
+percona_ssl_staging_dir: /tmp/percona-pxc-lab-certs
+
+# MySQL login-path user created for ADM automation (matches preflight
+# convention: short hostname with trailing digits stripped).
+percona_login_path_user: "{{ adm_username }}"
+
+# Replication user created on EDT sources for async replicas.
+percona_repl_user: repl
+
+# Firewall ports required between PXC members (official PXC RHEL guide).
+percona_pxc_firewall_ports:
+  - 3306/tcp
+  - 4444/tcp
+  - 4567/tcp
+  - 4567/udp
+  - 4568/tcp

@@ -1,0 +1,16 @@
+# Description: Aggregator for standalone CLI runs of the full preflight
+# suite. AAP itself runs these checks as separate job templates wired into
+# WF - Preflight Checks (see group_vars/all/workflow_templates.yml); this
+# file exists for operators who prefer one local command.
+---
+- name: Import every preflight check
+  ansible.builtin.import_playbook: connectivity.yml
+
+- name: Import every preflight check
+  ansible.builtin.import_playbook: credentials.yml
+
+- name: Import every preflight check
+  ansible.builtin.import_playbook: login_path.yml
+
+- name: Import every preflight check
+  ansible.builtin.import_playbook: cluster_quorum.yml

@@ -1,0 +1,59 @@
+# Description: Restart every Percona Server async replica of ONE vertical
+# (INT or EXT) on the selected architecture, one host at a time.
+#
+# This scenario simulates a restart performed after an OS patching
+# activity, so "restart" here means a full OS-level reboot of the node
+# (not only a mysqld service bounce) -- see roles/percona_replica_restart.
+#
+# Scope selection:
+#   target_site      (pa/pb)  -- job template survey
+#   target_vertical  (int/ext) -- baked into each job template's extra_vars
+#                                so WF - Percona Cluster Maintenance can run
+#                                INT then EXT as separate ordered nodes
+#
+# Maintenance order for the full site (see workflow_templates.yml):
+#   1. INT replicas  2. EXT replicas  3. EDT Galera masters
+# Async replicas are restarted before the Galera source tier so writes keep
+# flowing on EDT while exposure verticals are rolled one host at a time.
+# Official PXC docs cover rolling Galera node restarts only
+# (https://docs.percona.com/percona-xtradb-cluster/8.0/restarting-nodes.html);
+# the INT→EXT→EDT sequencing is the architectural choice for this PoC.
+#
+# Safety: serial: 1 processes one replica at a time; any_errors_fatal: true
+# stops the run if a replica fails to resync before the next host.
+---
+- name: Restart {{ target_vertical | upper }} Percona Server replica nodes one at a time
+  hosts: "{{ target_site }}_{{ target_vertical }}_replica"
+  become: true
+  gather_facts: true
+  serial: 1
+  any_errors_fatal: true
+
+  collections:
+    - ansible.builtin
+
+  vars_files:
+    # Only resolves when this playbook is run standalone from the CLI
+    # against a local checkout. When AAP launches this as a job template
+    # from the Project's Git-synced checkout, neither file exists there --
+    # the job template's extra_vars (job_templates.yml) carry the
+    # equivalent values instead. Keep this vars_files entry regardless;
+    # removing it would break standalone runs.
+    - ../../vault.yml
+    - ../../group_vars/all/demo_variables.yml
+
+  pre_tasks:
+    - name: Require target_vertical to be int or ext
+      ansible.builtin.assert:
+        that:
+          - target_vertical is defined
+          - (target_vertical | lower) in ['int', 'ext']
+        fail_msg: >-
+          Pass target_vertical=int or target_vertical=ext (job templates bake
+          this via extra_vars; CLI runs must pass -e target_vertical=<int|ext>).
+      tags:
+        - always
+
+  roles:
+    # Path relative to this playbook so AAP resolves roles/ without a committed ansible.cfg.
+    - role: "{{ playbook_dir }}/../../roles/percona_replica_restart"

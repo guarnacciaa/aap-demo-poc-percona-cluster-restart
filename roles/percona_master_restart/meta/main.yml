@@ -1,0 +1,17 @@
+---
+galaxy_info:
+  role_name: percona_master_restart
+  author: Andrea Guarnaccia
+  description: >-
+    Restarts a single Percona XtraDB Cluster (Galera) primary master node,
+    handling the configurable EDT bootstrap vs standard unit ambiguity and
+    validating cluster quorum/Primary state after rejoin.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+
+dependencies: []

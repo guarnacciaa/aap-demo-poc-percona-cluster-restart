@@ -43,6 +43,7 @@ controller_templates:
       demo_no_log: "{{ demo_no_log }}"
       target_vertical: int
       percona_replica_service_name: "{{ percona_int_replica_service_name }}"
+      percona_login_path_user: "{{ percona_login_path_user }}"
       percona_login_path_by_host: "{{ percona_login_path_by_host }}"
       percona_mysql_socket: "{{ percona_mysql_socket }}"
       percona_mysql_socket_by_host: "{{ percona_mysql_socket_by_host }}"
@@ -75,6 +76,7 @@ controller_templates:
       demo_no_log: "{{ demo_no_log }}"
       target_vertical: ext
       percona_replica_service_name: "{{ percona_ext_replica_service_name }}"
+      percona_login_path_user: "{{ percona_login_path_user }}"
       percona_login_path_by_host: "{{ percona_login_path_by_host }}"
       percona_mysql_socket: "{{ percona_mysql_socket }}"
       percona_mysql_socket_by_host: "{{ percona_mysql_socket_by_host }}"
@@ -110,6 +112,7 @@ controller_templates:
       demo_no_log: "{{ demo_no_log }}"
       percona_edt_service_name: "{{ percona_edt_service_name }}"
       percona_edt_bootstrap_service_name: "{{ percona_edt_bootstrap_service_name }}"
+      percona_login_path_user: "{{ percona_login_path_user }}"
       percona_login_path_by_host: "{{ percona_login_path_by_host }}"
       percona_mysql_socket: "{{ percona_mysql_socket }}"
       percona_mysql_socket_by_host: "{{ percona_mysql_socket_by_host }}"
@@ -185,6 +188,7 @@ controller_templates:
           default: pa
           required: true
     extra_vars:
+      percona_login_path_user: "{{ percona_login_path_user }}"
       percona_login_path_by_host: "{{ percona_login_path_by_host }}"
       percona_mysql_socket: "{{ percona_mysql_socket }}"
       percona_mysql_socket_by_host: "{{ percona_mysql_socket_by_host }}"
@@ -216,6 +220,7 @@ controller_templates:
           default: pa
           required: true
     extra_vars:
+      percona_login_path_user: "{{ percona_login_path_user }}"
       percona_login_path_by_host: "{{ percona_login_path_by_host }}"
       percona_mysql_socket: "{{ percona_mysql_socket }}"
       percona_mysql_socket_by_host: "{{ percona_mysql_socket_by_host }}"

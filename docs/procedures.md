@@ -121,7 +121,7 @@ INT replica, then again for every EXT replica, before any EDT master.
 1. Stop `mysqld`.
 2. Reboot the node.
 3. Ensure `mysqld` is running.
-4. Wait for `mysqladmin --login-path=... --socket=<percona_mysql_socket> ping` to succeed.
+4. Wait for `mysqladmin --login-path=... --user=<percona_login_path_user> --socket=<percona_mysql_socket> ping` to succeed.
 5. Verify replication with `SHOW REPLICA STATUS\G`, confirming
    `Replica_IO_Running: Yes` and `Replica_SQL_Running: Yes`.
 6. Repeat on the next replica in the same vertical only after the current

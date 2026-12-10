@@ -176,6 +176,18 @@ percona_int_replica_service_name: mysqld
 percona_ext_replica_service_name: mysqld
 
 # [ALWAYS REQUIRED]
+# MySQL account for mysql/mysqladmin (--user). This is not the SSH user
+# (adm_username). The password still comes from the mysql_config_editor
+# login-path in adm_username's .mylogin.cnf; the client passes --user so
+# it does not fall back to the Unix account (ERROR 1045, "using password:
+# NO" for that Unix user). Lab setup creates this account (password:
+# vault_percona_login_path_password). Customer/PoC: the account must
+# already exist and that login-path must store its password. Re-run
+# aap_config.yml after changing it; in lab also re-run
+# Setup - Configure Login Path so .mylogin.cnf is rewritten.
+percona_login_path_user: CHANGE_ME_MYSQL_USER
+
+# [ALWAYS REQUIRED]
 # Optional mysql_config_editor login-path name overrides, keyed by the
 # same FQDN used in percona_hosts. Hosts omitted here (or leave the map
 # empty) keep the stock convention: short hostname with trailing digits
@@ -223,10 +235,6 @@ percona_ssl_cert_dir: /etc/mysql/certs
 # Local staging directory (control node / execution node) where setup
 # generates a one-time CA + server cert set before distributing it.
 percona_ssl_staging_dir: /tmp/percona-pxc-lab-certs
-
-# MySQL login-path user created for ADM automation (matches preflight
-# convention: short hostname with trailing digits stripped).
-percona_login_path_user: "{{ adm_username }}"
 
 # Replication user created on EDT sources for async replicas.
 percona_repl_user: repl

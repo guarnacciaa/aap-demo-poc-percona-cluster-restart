@@ -13,6 +13,12 @@
 # --socket is explicit (percona_mysql_socket_by_host, else
 # percona_mysql_socket). A [client] socket in the host my.cnf would
 # otherwise win and mysqladmin tries a path mysqld is not listening on.
+#
+# --user is percona_login_path_user, the MySQL account. It is not
+# adm_username. Without --user, a missed login-path makes the client
+# fall back to the Unix account with no password (ERROR 1045, "using
+# password: NO"). Command-line --user overrides the user stored in the
+# login-path; the password still comes from .mylogin.cnf.
 ---
 - name: "Preflight: MySQL login path"
   hosts: "{{ target_site }}_edt,{{ target_site }}_ext_replica,{{ target_site }}_int_replica"
@@ -37,7 +43,7 @@
   tasks:
     - name: Ping MySQL via the configured login path
       ansible.builtin.command:
-        cmd: "mysqladmin --login-path={{ percona_login_path }} --socket={{ percona_mysql_socket_path }} ping"
+        cmd: "mysqladmin --login-path={{ percona_login_path }} --user={{ percona_login_path_user }} --socket={{ percona_mysql_socket_path }} ping"
       register: percona_login_path_ping
       changed_when: false
       failed_when: "'mysqld is alive' not in percona_login_path_ping.stdout"

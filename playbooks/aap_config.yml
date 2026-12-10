@@ -33,6 +33,8 @@
           - aap_password is defined
           - adm_username is defined
           - adm_username != "CHANGE_ME_ADM_USERNAME"
+          - percona_login_path_user is defined
+          - percona_login_path_user != "CHANGE_ME_MYSQL_USER"
           - demo_manage_infrastructure is defined
           # ADM Machine credential: password (default) or SSH private key.
           - >-
@@ -41,7 +43,8 @@
                 and (vault_adm_ssh_private_key | string | trim) != ''
                 and ('CHANGE_ME' not in (vault_adm_ssh_private_key | string)))
         fail_msg: >-
-          Configure aap_hostname, demo_project_scm_url, and adm_username in
+          Configure aap_hostname, demo_project_scm_url, adm_username, and
+          percona_login_path_user (MySQL account, not the SSH user) in
           demo_variables.yml, and controller credentials plus ADM password
           (vault_adm_password, default) or SSH key (vault_adm_ssh_private_key)
           in vault.yml, before running CasC.

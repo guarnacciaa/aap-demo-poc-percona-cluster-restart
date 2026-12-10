@@ -6,7 +6,8 @@
 #
 # .mylogin.cnf is owned by the ADM SSH user. Become that user explicitly
 # so JT-level privilege escalation cannot switch us to root and drop the
-# login-path (see playbooks/preflight/login_path.yml).
+# login-path (see playbooks/preflight/login_path.yml). --user is
+# percona_login_path_user (the MySQL account), not adm_username.
 ---
 - name: "Preflight: Percona cluster quorum"
   hosts: "{{ target_site }}_edt"
@@ -30,7 +31,7 @@
   tasks:
     - name: Query wsrep cluster status via the configured login path
       ansible.builtin.command: >-
-        mysql --login-path={{ percona_login_path }} --socket={{ percona_mysql_socket_path }} -N -B -e
+        mysql --login-path={{ percona_login_path }} --user={{ percona_login_path_user }} --socket={{ percona_mysql_socket_path }} -N -B -e
         "SHOW STATUS WHERE Variable_name IN
         ('wsrep_cluster_status','wsrep_cluster_size','wsrep_ready');"
       register: percona_wsrep_status

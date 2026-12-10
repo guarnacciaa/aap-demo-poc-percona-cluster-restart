@@ -8,7 +8,7 @@ either restart playbook. It does not change any state.
 
 ### Local configuration (localhost)
 
-- Always-required variables (`adm_username`, `demo_manage_infrastructure`).
+- Always-required variables (`adm_username`, `percona_login_path_user`, `demo_manage_infrastructure`). `percona_login_path_user` is the MySQL account, not the SSH user.
 - Lab Percona vault passwords are not checked here. They are optional for CasC and used only by lab setup.
 
 ### EDT primary masters (`{{ target_site }}_edt`)
@@ -68,6 +68,6 @@ This artifact deliberately omits `ansible.mysql` from
 related scenario: the collection's Python modules use PyMySQL, which
 cannot read the `mysql_config_editor` `.mylogin.cnf` login-path file the
 target environment relies on. `ansible.builtin.command` against
-`mysql`/`mysqladmin --login-path=... --socket=...` is used instead throughout.
+`mysql`/`mysqladmin --login-path=... --user=<percona_login_path_user> --socket=...` is used instead throughout. `--user` is the MySQL account and is independent of `adm_username`.
 The socket is `percona_mysql_socket`, or the host's entry in
 `percona_mysql_socket_by_host` when that map is set.

@@ -38,9 +38,10 @@
 
 - name: Wait for the login-path connection to accept queries
   # Become the ADM SSH user: the play escalates to root for reboot/systemd,
-  # but .mylogin.cnf lives in the connection user's home.
+  # but .mylogin.cnf lives in the connection user's home. --user is the
+  # MySQL account (percona_login_path_user), not adm_username.
   ansible.builtin.command:
-    cmd: "mysqladmin --login-path={{ percona_replica_login_path }} --socket={{ percona_mysql_socket_path }} ping"
+    cmd: "mysqladmin --login-path={{ percona_replica_login_path }} --user={{ percona_login_path_user }} --socket={{ percona_mysql_socket_path }} ping"
   become: true
   become_user: "{{ ansible_user }}"
   register: _replica_ping
@@ -62,9 +63,9 @@
   # WHERE/LIKE column filter (unlike SHOW STATUS used by
   # roles/percona_master_restart), so the full \G vertical output is
   # captured and the two fields checked below are pulled out of it.
-  # Same ADM .mylogin.cnf ownership as the ping task.
+  # Same ADM .mylogin.cnf ownership and --user as the ping task.
   ansible.builtin.command: >-
-    mysql --login-path={{ percona_replica_login_path }} --socket={{ percona_mysql_socket_path }} -e "SHOW REPLICA STATUS\G"
+    mysql --login-path={{ percona_replica_login_path }} --user={{ percona_login_path_user }} --socket={{ percona_mysql_socket_path }} -e "SHOW REPLICA STATUS\G"
   become: true
   become_user: "{{ ansible_user }}"
   register: _replica_status

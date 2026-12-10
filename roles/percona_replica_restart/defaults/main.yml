@@ -1,5 +1,7 @@
 ---
-# Login path for mysql/mysqladmin --login-path. Optional overrides live in
+# Login path for mysql/mysqladmin --login-path. --user is
+# percona_login_path_user (the MySQL account, not adm_username). Optional
+# login-path name overrides live in
 # percona_login_path_by_host (demo_variables.yml); otherwise short hostname
 # with trailing digits stripped (e.g. "pa-ext-db1.example.com" -> "pa-ext-db").
 percona_login_path_by_host: {}

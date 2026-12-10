@@ -84,8 +84,9 @@ edit it by hand).
 | 6 | Host FQDNs (`percona_hosts`, lab needs `pa`) | `demo_variables.yml` | Always |
 | 7 | EDT quorum topology (`garbd` or `third_master`) | `percona_edt_quorum_topology` | Always (lab default `garbd`) |
 | 8 | systemd unit names (EDT / INT / EXT) | `percona_edt_service_name`, `percona_edt_bootstrap_service_name`, `percona_int_replica_service_name`, `percona_ext_replica_service_name` | Always (defaults match stock Percona 8.0) |
-| 9 | Login-path name overrides (optional) | `percona_login_path_by_host` (FQDN → name; empty = hostname convention) | Always |
-| 10 | MySQL client socket | `percona_mysql_socket` (environment default) and optional `percona_mysql_socket_by_host` (FQDN → path; empty = the default) | Always |
+| 9 | MySQL account for `mysql` / `mysqladmin` | `percona_login_path_user` (not `adm_username`) | Always |
+| 10 | Login-path name overrides (optional) | `percona_login_path_by_host` (FQDN → name; empty = hostname convention) | Always |
+| 11 | MySQL client socket | `percona_mysql_socket` (environment default) and optional `percona_mysql_socket_by_host` (FQDN → path; empty = the default) | Always |
 
 ## Installing dependencies
 
@@ -105,7 +106,8 @@ cp group_vars/all/demo_variables.yml.example group_vars/all/demo_variables.yml
 ansible-vault encrypt vault.yml
 
 # Edit group_vars/all/demo_variables.yml: aap_hostname, demo_project_scm_url,
-# adm_username, demo_manage_infrastructure, percona_edt_quorum_topology
+# adm_username, percona_login_path_user (MySQL account, not the SSH user),
+# demo_manage_infrastructure, percona_edt_quorum_topology
 # (garbd or third_master), percona_hosts (lab: fill pa to match topology),
 # the per-vertical systemd unit names when they differ from stock
 # Percona (percona_edt_service_name / percona_*_replica_service_name),

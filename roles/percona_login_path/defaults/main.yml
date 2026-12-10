@@ -1,6 +1,9 @@
 ---
 # Defaults for percona_login_path.
-percona_login_path_user: adm
+# percona_login_path_user is required from demo_variables.yml / job
+# template extra_vars. It is the MySQL account, not the SSH user
+# (adm_username). No default: a missing value must fail the run rather
+# than fall back to the Unix account.
 percona_login_path_password: CHANGE_ME
 percona_root_password: CHANGE_ME
 # Optional FQDN -> login-path map from demo_variables.yml. Hosts omitted

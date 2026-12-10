@@ -18,6 +18,8 @@
         that:
           - adm_username is defined
           - adm_username != "CHANGE_ME_ADM_USERNAME"
+          - percona_login_path_user is defined
+          - percona_login_path_user != "CHANGE_ME_MYSQL_USER"
           - demo_manage_infrastructure is defined
           # ADM Machine credential: password (default) or SSH private key.
           - >-
@@ -26,7 +28,8 @@
                 and (vault_adm_ssh_private_key | string | trim) != ''
                 and ('CHANGE_ME' not in (vault_adm_ssh_private_key | string)))
         fail_msg: >-
-          Set adm_username and demo_manage_infrastructure in
+          Set adm_username, percona_login_path_user (MySQL account, not the
+          SSH user), and demo_manage_infrastructure in
           demo_variables.yml, and vault_adm_password (default) or
           vault_adm_ssh_private_key in vault.yml, before verification.
 
@@ -104,10 +107,14 @@
         fail_msg: "{{ percona_edt_service_name }} is not running on {{ inventory_hostname }}."
 
     - name: Check wsrep cluster status via the configured login path
+      # Become the SSH user so .mylogin.cnf is readable. --user is the
+      # MySQL account (percona_login_path_user), not adm_username.
       ansible.builtin.command: >-
-        mysql --login-path={{ percona_master_login_path }} --socket={{ percona_mysql_socket_path }} -N -B -e
+        mysql --login-path={{ percona_master_login_path }} --user={{ percona_login_path_user }} --socket={{ percona_mysql_socket_path }} -N -B -e
         "SHOW STATUS WHERE Variable_name IN
         ('wsrep_cluster_status','wsrep_cluster_size','wsrep_ready');"
+      become: true
+      become_user: "{{ ansible_user }}"
       register: _wsrep_status
       changed_when: false
 
@@ -160,8 +167,10 @@
       # see roles/percona_replica_restart/tasks/main.yml for the citation.
       ansible.builtin.command:
         cmd: >-
-          mysql --login-path={{ percona_replica_login_path }} --socket={{ percona_mysql_socket_path }}
+          mysql --login-path={{ percona_replica_login_path }} --user={{ percona_login_path_user }} --socket={{ percona_mysql_socket_path }}
           -e "SHOW REPLICA STATUS\G"
+      become: true
+      become_user: "{{ ansible_user }}"
       register: _replica_status
       changed_when: false
 

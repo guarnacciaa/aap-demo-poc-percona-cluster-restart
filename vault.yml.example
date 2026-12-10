@@ -38,11 +38,12 @@ vault_adm_password: CHANGE_ME
 #   -----END OPENSSH PRIVATE KEY-----
 
 # --- Lab setup secrets (Percona install / replication / login-path) ---
-# [LAB/DEV ONLY] -- unused when demo_manage_infrastructure is false.
-# Path to AAP: mapped in demo_variables.yml, then baked into the relevant
-# Setup job template extra_vars at CasC-apply time (see
-# group_vars/all/job_templates_infra.yml). Gitignored vault values never
-# reach AAP job runs unless threaded that way (or via a Credential).
+# [LAB/DEV ONLY] -- not required for aap_config.yml. Scenario and preflight
+# playbooks never read these. Leave CHANGE_ME, or delete the three keys,
+# when demo_manage_infrastructure is false.
+# When the flag is true, aap_config.yml bakes the current values into Setup
+# job template extra_vars (group_vars/all/job_templates_infra.yml). Fill
+# real passwords and re-run aap_config.yml before WF - Lab Environment Setup.
 vault_percona_root_password: CHANGE_ME
 vault_percona_repl_password: CHANGE_ME
 vault_percona_login_path_password: CHANGE_ME

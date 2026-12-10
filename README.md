@@ -203,7 +203,7 @@ See [docs/procedures.md](docs/procedures.md).
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| CasC assert on Percona vault secrets | Lab mode without lab secrets filled | Fill `[LAB/DEV ONLY]` vault values, or set `demo_manage_infrastructure: false` |
+| Lab setup MySQL auth fails with password `CHANGE_ME` | Lab Percona passwords were still placeholders when `aap_config.yml` baked Setup template extra_vars | Set `vault_percona_root_password`, `vault_percona_repl_password`, and `vault_percona_login_path_password`, then re-run `aap_config.yml` before lab setup. Customer/PoC (`demo_manage_infrastructure: false`) does not need them |
 | PXC packages hidden on RHEL 8 | AppStream `mysql` module still enabled | Re-run Setup - Host Prep (`dnf module disable mysql`) |
 | Quorum assertion fails after master restart | `wsrep_cluster_size` dropped or status not Primary | Investigate manually; do not restart the second master -- see [crash recovery](https://docs.percona.com/percona-xtradb-cluster/8.0/crash-recovery.html) |
 | Replication assertion fails | Replica lag or unhealthy source | Check the corresponding EDT master's quorum, then re-run the single failing node |

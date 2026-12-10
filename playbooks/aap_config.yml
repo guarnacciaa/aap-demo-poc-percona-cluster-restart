@@ -46,24 +46,17 @@
           (vault_adm_password, default) or SSH key (vault_adm_ssh_private_key)
           in vault.yml, before running CasC.
 
-    # Lab/dev secrets are only required when CasC will publish setup/teardown
-    # templates that install Percona from scratch.
-    - name: Validate lab/dev-only secrets when managing infrastructure
-      ansible.builtin.assert:
-        that:
-          - vault_percona_root_password is defined
-          - vault_percona_root_password != "CHANGE_ME"
-          - vault_percona_repl_password is defined
-          - vault_percona_repl_password != "CHANGE_ME"
-          - vault_percona_login_path_password is defined
-          - vault_percona_login_path_password != "CHANGE_ME"
-        fail_msg: >-
-          Lab/dev mode (demo_manage_infrastructure=true) requires
-          vault_percona_root_password, vault_percona_repl_password, and
-          vault_percona_login_path_password in vault.yml. Set
-          demo_manage_infrastructure to false if this deployment targets
-          pre-existing Percona infrastructure only.
-      when: demo_manage_infrastructure | default(true) | bool
+    # Lab Percona passwords (vault_percona_root_password,
+    # vault_percona_repl_password, vault_percona_login_path_password) are
+    # not validated here. Scenario and preflight playbooks never read them.
+    # Setup job templates bake whatever is in vault at apply time; leave
+    # CHANGE_ME (or omit the keys) for customer/PoC. Fill them and re-run
+    # this playbook before launching lab setup.
+    - name: Resolve optional lab Percona passwords for setup template extra_vars
+      ansible.builtin.set_fact:
+        percona_root_password: "{{ vault_percona_root_password | default('CHANGE_ME', true) }}"
+        percona_repl_password: "{{ vault_percona_repl_password | default('CHANGE_ME', true) }}"
+        percona_login_path_password: "{{ vault_percona_login_path_password | default('CHANGE_ME', true) }}"
 
     - name: Validate percona_hosts map is present
       ansible.builtin.assert:

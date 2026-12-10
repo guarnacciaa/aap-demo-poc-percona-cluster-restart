@@ -30,19 +30,6 @@
           demo_variables.yml, and vault_adm_password (default) or
           vault_adm_ssh_private_key in vault.yml, before verification.
 
-    - name: Assert lab/dev secrets when managing infrastructure
-      ansible.builtin.assert:
-        that:
-          - percona_root_password is defined
-          - percona_root_password != "CHANGE_ME"
-          - percona_repl_password is defined
-          - percona_repl_password != "CHANGE_ME"
-        fail_msg: >-
-          Lab/dev mode requires Percona vault secrets. Set
-          demo_manage_infrastructure to false for customer/PoC mode against
-          pre-existing infrastructure.
-      when: demo_manage_infrastructure | default(true) | bool
-
     - name: Assert percona_hosts map is present
       ansible.builtin.assert:
         that:

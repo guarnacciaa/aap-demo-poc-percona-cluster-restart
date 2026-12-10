@@ -9,7 +9,7 @@ either restart playbook. It does not change any state.
 ### Local configuration (localhost)
 
 - Always-required variables (`adm_username`, `demo_manage_infrastructure`).
-- When `demo_manage_infrastructure` is true, lab Percona vault secrets are set.
+- Lab Percona vault passwords are not checked here. They are optional for CasC and used only by lab setup.
 
 ### EDT primary masters (`{{ target_site }}_edt`)
 

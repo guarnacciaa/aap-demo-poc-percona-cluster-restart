@@ -133,7 +133,10 @@ and scenario flags in `job_templates*.yml`).
 Customer/PoC credential note: when `demo_manage_infrastructure` is `false`,
 you do not need the `[LAB/DEV ONLY]` Percona passwords in vault, and CasC
 will not publish any setup/teardown templates capable of installing or
-removing packages on target hosts.
+removing packages on target hosts. `aap_config.yml` does not fail if those
+three keys are still `CHANGE_ME` or omitted. Lab setup is different: fill
+them and re-run `aap_config.yml` before `WF - Lab Environment Setup`, because
+that apply is what copies the passwords into the Setup job templates.
 
 ## Applying Configuration as Code
 

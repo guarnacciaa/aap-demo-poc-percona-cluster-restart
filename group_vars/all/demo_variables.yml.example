@@ -37,8 +37,10 @@ demo_manage_infrastructure: true
 controller_username: "{{ vault_controller_username }}"
 controller_password: "{{ vault_controller_password }}"
 
-# [LAB/DEV ONLY] -- mapped always so setup playbooks can load them when the
-# flag is true; ignored by scenario playbooks in customer/PoC mode.
+# [LAB/DEV ONLY] -- setup playbooks only. aap_config.yml does not require
+# these vault keys; missing keys resolve to CHANGE_ME for that play so
+# customer/PoC CasC still applies. CLI lab setup still reads the mapping
+# below and needs real values in vault.yml.
 percona_root_password: "{{ vault_percona_root_password }}"
 percona_repl_password: "{{ vault_percona_repl_password }}"
 percona_login_path_password: "{{ vault_percona_login_path_password }}"

@@ -92,6 +92,8 @@ controller_templates_infra:
       percona_root_password: "{{ percona_root_password }}"
       percona_repl_password: "{{ percona_repl_password }}"
       percona_repl_user: "{{ percona_repl_user }}"
+      percona_mysql_socket: "{{ percona_mysql_socket }}"
+      percona_mysql_socket_by_host: "{{ percona_mysql_socket_by_host }}"
     state: present
 
   - name: "Setup - Install Garbd"
@@ -152,6 +154,8 @@ controller_templates_infra:
       percona_root_password: "{{ percona_root_password }}"
       percona_repl_password: "{{ percona_repl_password }}"
       percona_repl_user: "{{ percona_repl_user }}"
+      percona_mysql_socket: "{{ percona_mysql_socket }}"
+      percona_mysql_socket_by_host: "{{ percona_mysql_socket_by_host }}"
     state: present
 
   - name: "Setup - Configure Login Path"
@@ -181,6 +185,8 @@ controller_templates_infra:
       percona_login_path_password: "{{ percona_login_path_password }}"
       percona_root_password: "{{ percona_root_password }}"
       percona_login_path_by_host: "{{ percona_login_path_by_host }}"
+      percona_mysql_socket: "{{ percona_mysql_socket }}"
+      percona_mysql_socket_by_host: "{{ percona_mysql_socket_by_host }}"
       adm_username: "{{ adm_username }}"
     state: present
 

@@ -1,5 +1,15 @@
 ---
 # Defaults for percona_pxc_cluster.
+# Unix socket written into my.cnf and passed to mysql --socket.
+# percona_mysql_socket_by_host overrides per FQDN (same keying as the
+# login-path map). See group_vars/all/demo_variables.yml.example.
+percona_mysql_socket: /var/lib/mysql/mysql.sock
+percona_mysql_socket_by_host: {}
+percona_mysql_socket_path: >-
+  {{ (percona_mysql_socket_by_host | default({})).get(
+       inventory_hostname,
+       percona_mysql_socket | default('/var/lib/mysql/mysql.sock')
+     ) }}
 percona_cluster_name: pxc-lab-cluster
 percona_sst_method: xtrabackup-v2
 percona_ssl_cert_dir: /etc/mysql/certs

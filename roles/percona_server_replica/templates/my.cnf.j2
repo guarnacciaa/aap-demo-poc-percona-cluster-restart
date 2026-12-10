@@ -1,7 +1,7 @@
 # Managed by Ansible (percona_server_replica). Async replica of EDT masters.
 [mysqld]
 datadir=/var/lib/mysql
-socket=/var/lib/mysql/mysql.sock
+socket={{ percona_mysql_socket_path }}
 pid-file=/var/run/mysqld/mysqld.pid
 # Required so the first-boot temporary root password is greppable after a
 # datadir re-init (teardown wipes this file; without log-error the password
@@ -31,4 +31,4 @@ init-file={{ percona_replica_init_file }}
 {% endif %}
 
 [client]
-socket=/var/lib/mysql/mysql.sock
+socket={{ percona_mysql_socket_path }}

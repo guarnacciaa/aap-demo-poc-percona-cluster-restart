@@ -40,7 +40,7 @@
   # Become the ADM SSH user: the play escalates to root for reboot/systemd,
   # but .mylogin.cnf lives in the connection user's home.
   ansible.builtin.command:
-    cmd: "mysqladmin --login-path={{ percona_replica_login_path }} ping"
+    cmd: "mysqladmin --login-path={{ percona_replica_login_path }} --socket={{ percona_mysql_socket_path }} ping"
   become: true
   become_user: "{{ ansible_user }}"
   register: _replica_ping
@@ -64,7 +64,7 @@
   # captured and the two fields checked below are pulled out of it.
   # Same ADM .mylogin.cnf ownership as the ping task.
   ansible.builtin.command: >-
-    mysql --login-path={{ percona_replica_login_path }} -e "SHOW REPLICA STATUS\G"
+    mysql --login-path={{ percona_replica_login_path }} --socket={{ percona_mysql_socket_path }} -e "SHOW REPLICA STATUS\G"
   become: true
   become_user: "{{ ansible_user }}"
   register: _replica_status

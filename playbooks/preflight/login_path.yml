@@ -9,6 +9,10 @@
 # makes mysql miss the login-path (ERROR 1045, "using password: NO") --
 # jobs 498/499/505/506 even after become: false alone. Explicitly become
 # the connection user so HOME/.mylogin.cnf resolves correctly.
+#
+# --socket is explicit (percona_mysql_socket_by_host, else
+# percona_mysql_socket). A [client] socket in the host my.cnf would
+# otherwise win and mysqladmin tries a path mysqld is not listening on.
 ---
 - name: "Preflight: MySQL login path"
   hosts: "{{ target_site }}_edt,{{ target_site }}_ext_replica,{{ target_site }}_int_replica"
@@ -24,11 +28,16 @@
            inventory_hostname,
            (inventory_hostname.split('.')[0]) | regex_replace('[0-9]+$', '')
          ) }}
+    percona_mysql_socket_path: >-
+      {{ (percona_mysql_socket_by_host | default({})).get(
+           inventory_hostname,
+           percona_mysql_socket | default('/var/lib/mysql/mysql.sock')
+         ) }}
 
   tasks:
     - name: Ping MySQL via the configured login path
       ansible.builtin.command:
-        cmd: "mysqladmin --login-path={{ percona_login_path }} ping"
+        cmd: "mysqladmin --login-path={{ percona_login_path }} --socket={{ percona_mysql_socket_path }} ping"
       register: percona_login_path_ping
       changed_when: false
       failed_when: "'mysqld is alive' not in percona_login_path_ping.stdout"

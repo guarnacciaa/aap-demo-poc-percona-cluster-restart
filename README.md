@@ -208,6 +208,7 @@ See [docs/procedures.md](docs/procedures.md).
 | Quorum assertion fails after master restart | `wsrep_cluster_size` dropped or status not Primary | Investigate manually; do not restart the second master -- see [crash recovery](https://docs.percona.com/percona-xtradb-cluster/8.0/crash-recovery.html) |
 | Replication assertion fails | Replica lag or unhealthy source | Check the corresponding EDT master's quorum, then re-run the single failing node |
 | garbd fails with SSL cipher error | Missing `socket.ssl_cipher` | Lab garbd template sets `AES128-SHA256` per official garbd docs |
+| `mysqladmin` / `mysql` fails with `Can't connect to local MySQL server through socket` | The client picked up a `[client]` socket from the host `my.cnf` (or a login-path) that is not the socket `mysqld` is listening on | Set `percona_mysql_socket` (or `percona_mysql_socket_by_host` for one FQDN) to the socket that exists on the host, re-run `aap_config.yml`, then re-run the job. Every client call passes `--socket` so the host `my.cnf` cannot override it |
 
 ## Reset / teardown
 

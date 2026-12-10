@@ -85,6 +85,7 @@ edit it by hand).
 | 7 | EDT quorum topology (`garbd` or `third_master`) | `percona_edt_quorum_topology` | Always (lab default `garbd`) |
 | 8 | systemd unit names (EDT / INT / EXT) | `percona_edt_service_name`, `percona_edt_bootstrap_service_name`, `percona_int_replica_service_name`, `percona_ext_replica_service_name` | Always (defaults match stock Percona 8.0) |
 | 9 | Login-path name overrides (optional) | `percona_login_path_by_host` (FQDN → name; empty = hostname convention) | Always |
+| 10 | MySQL client socket | `percona_mysql_socket` (environment default) and optional `percona_mysql_socket_by_host` (FQDN → path; empty = the default) | Always |
 
 ## Installing dependencies
 
@@ -108,7 +109,9 @@ ansible-vault encrypt vault.yml
 # (garbd or third_master), percona_hosts (lab: fill pa to match topology),
 # the per-vertical systemd unit names when they differ from stock
 # Percona (percona_edt_service_name / percona_*_replica_service_name),
-# and percona_login_path_by_host when login-path names are non-standard.
+# percona_login_path_by_host when login-path names are non-standard,
+# and percona_mysql_socket (plus percona_mysql_socket_by_host) when the
+# Unix socket is not /var/lib/mysql/mysql.sock.
 # inventory.yml is generated from percona_hosts by aap_config.yml (or
 # playbooks/generate_local_inventory.yml) -- do not edit it by hand.
 

@@ -21,11 +21,16 @@
            inventory_hostname,
            (inventory_hostname.split('.')[0]) | regex_replace('[0-9]+$', '')
          ) }}
+    percona_mysql_socket_path: >-
+      {{ (percona_mysql_socket_by_host | default({})).get(
+           inventory_hostname,
+           percona_mysql_socket | default('/var/lib/mysql/mysql.sock')
+         ) }}
 
   tasks:
     - name: Query wsrep cluster status via the configured login path
       ansible.builtin.command: >-
-        mysql --login-path={{ percona_login_path }} -N -B -e
+        mysql --login-path={{ percona_login_path }} --socket={{ percona_mysql_socket_path }} -N -B -e
         "SHOW STATUS WHERE Variable_name IN
         ('wsrep_cluster_status','wsrep_cluster_size','wsrep_ready');"
       register: percona_wsrep_status

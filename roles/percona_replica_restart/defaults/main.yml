@@ -8,6 +8,15 @@ percona_replica_login_path: >-
        inventory_hostname,
        (inventory_hostname.split('.')[0]) | regex_replace('[0-9]+$', '')
      ) }}
+# See roles/percona_login_path/defaults/main.yml. --socket overrides the
+# host my.cnf [client] socket on every mysql/mysqladmin call.
+percona_mysql_socket: /var/lib/mysql/mysql.sock
+percona_mysql_socket_by_host: {}
+percona_mysql_socket_path: >-
+  {{ (percona_mysql_socket_by_host | default({})).get(
+       inventory_hostname,
+       percona_mysql_socket | default('/var/lib/mysql/mysql.sock')
+     ) }}
 
 percona_reboot_timeout: 600
 percona_reboot_connect_timeout: 10

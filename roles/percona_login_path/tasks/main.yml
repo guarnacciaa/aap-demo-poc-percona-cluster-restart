@@ -14,7 +14,7 @@
   # must never attempt CREATE USER under super_read_only.
   ansible.builtin.shell: |
     set -o pipefail
-    mysql -uroot -p'{{ percona_root_password }}' <<SQL
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' <<SQL
     CREATE USER IF NOT EXISTS '{{ percona_login_path_user }}'@'localhost'
       IDENTIFIED BY '{{ percona_login_path_password }}';
     GRANT RELOAD, PROCESS, REPLICATION CLIENT, REPLICATION SLAVE, SYSTEM_VARIABLES_ADMIN
@@ -37,7 +37,7 @@
   # replication lag headroom before mysql_config_editor can authenticate.
   ansible.builtin.shell: |
     set -o pipefail
-    mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -N -B -e \
       "SELECT COUNT(*) FROM mysql.user
          WHERE User='{{ percona_login_path_user }}'
            AND Host='localhost';"
@@ -92,6 +92,7 @@
       /usr/bin/mysql_config_editor set
       --login-path={{ percona_login_path_name }}
       --host=localhost
+      --socket={{ percona_mysql_socket_path }}
       --user={{ percona_login_path_user }}
       --password
     responses:
@@ -108,7 +109,7 @@
 
 - name: Verify mysqladmin ping via the new login-path
   ansible.builtin.command:
-    cmd: "mysqladmin --login-path={{ percona_login_path_name }} ping"
+    cmd: "mysqladmin --login-path={{ percona_login_path_name }} --socket={{ percona_mysql_socket_path }} ping"
   become: true
   become_user: "{{ adm_username | default('root') }}"
   register: _login_path_ping

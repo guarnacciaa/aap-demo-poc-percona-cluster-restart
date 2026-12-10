@@ -67,10 +67,10 @@
   ansible.builtin.shell: |
     set -o pipefail
     TEMP=$(grep 'temporary password' /var/log/mysqld.log | tail -1 | awk '{print $NF}')
-    if mysql -uroot -p'{{ percona_root_password }}' -e "SELECT 1;" >/dev/null 2>&1; then
+    if mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -e "SELECT 1;" >/dev/null 2>&1; then
       echo OK
     elif [ -n "${TEMP}" ]; then
-      mysql -uroot -p"${TEMP}" --connect-expired-password -e \
+      mysql --socket={{ percona_mysql_socket_path }} -uroot -p"${TEMP}" --connect-expired-password -e \
         "ALTER USER 'root'@'localhost' IDENTIFIED BY '{{ percona_root_password }}';" && echo CHANGED
     else
       echo "No vault root password match and no temporary password in mysqld.log" >&2
@@ -91,7 +91,7 @@
 - name: Wait for bootstrap node to report Primary and Synced
   ansible.builtin.shell: |
     set -o pipefail
-    mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -N -B -e \
       "SHOW STATUS LIKE 'wsrep_cluster_status'; SHOW STATUS LIKE 'wsrep_ready'; SHOW STATUS LIKE 'wsrep_local_state_comment';"
   args:
     executable: /bin/bash
@@ -120,7 +120,7 @@
 - name: Wait for joiner nodes to reach Synced
   ansible.builtin.shell: |
     set -o pipefail
-    mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -N -B -e \
       "SHOW STATUS LIKE 'wsrep_local_state_comment'; SHOW STATUS LIKE 'wsrep_cluster_size';"
   args:
     executable: /bin/bash
@@ -156,7 +156,7 @@
 - name: Assert every EDT node reports Primary component membership
   ansible.builtin.shell: |
     set -o pipefail
-    mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -N -B -e \
       "SHOW STATUS WHERE Variable_name IN ('wsrep_cluster_status','wsrep_ready','wsrep_cluster_size');"
   args:
     executable: /bin/bash

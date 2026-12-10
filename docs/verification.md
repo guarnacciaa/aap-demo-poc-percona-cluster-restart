@@ -68,4 +68,6 @@ This artifact deliberately omits `ansible.mysql` from
 related scenario: the collection's Python modules use PyMySQL, which
 cannot read the `mysql_config_editor` `.mylogin.cnf` login-path file the
 target environment relies on. `ansible.builtin.command` against
-`mysql`/`mysqladmin --login-path=...` is used instead throughout.
+`mysql`/`mysqladmin --login-path=... --socket=...` is used instead throughout.
+The socket is `percona_mysql_socket`, or the host's entry in
+`percona_mysql_socket_by_host` when that map is set.

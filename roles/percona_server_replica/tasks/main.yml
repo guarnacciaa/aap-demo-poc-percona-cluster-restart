@@ -81,7 +81,7 @@
 
 - name: Wait for the MySQL socket before rotating the root password
   ansible.builtin.wait_for:
-    path: /var/lib/mysql/mysql.sock
+    path: "{{ percona_mysql_socket_path }}"
     timeout: 120
   tags:
     - percona_server_replica
@@ -92,7 +92,7 @@
 - name: Wait for vault root login or a temporary password to appear
   ansible.builtin.shell: |
     set -o pipefail
-    if mysql -uroot -p'{{ percona_root_password }}' -e "SELECT 1;" >/dev/null 2>&1; then
+    if mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -e "SELECT 1;" >/dev/null 2>&1; then
       echo VAULT_OK
       exit 0
     fi
@@ -130,10 +130,10 @@
       TEMP=$(journalctl -u mysqld --no-pager -n 200 2>/dev/null \
         | grep 'temporary password' | tail -1 | awk '{print $NF}')
     fi
-    if mysql -uroot -p'{{ percona_root_password }}' -e "SELECT 1;" >/dev/null 2>&1; then
+    if mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -e "SELECT 1;" >/dev/null 2>&1; then
       echo OK
     elif [ -n "${TEMP}" ]; then
-      mysql -uroot -p"${TEMP}" --connect-expired-password -e \
+      mysql --socket={{ percona_mysql_socket_path }} -uroot -p"${TEMP}" --connect-expired-password -e \
         "ALTER USER 'root'@'localhost' IDENTIFIED BY '{{ percona_root_password }}';" && echo CHANGED
     else
       echo "No vault root password match and no temporary password in log/journal" >&2
@@ -210,7 +210,7 @@
 
 - name: Wait for the MySQL socket after init-file root reset
   ansible.builtin.wait_for:
-    path: /var/lib/mysql/mysql.sock
+    path: "{{ percona_mysql_socket_path }}"
     timeout: 120
   when: (_replica_root_pw.rc | default(1) | int) != 0
   tags:
@@ -219,7 +219,7 @@
 - name: Verify vault root password after init-file reset
   ansible.builtin.shell: |
     set -o pipefail
-    mysql -uroot -p'{{ percona_root_password }}' -e "SELECT 1;"
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -e "SELECT 1;"
   args:
     executable: /bin/bash
   register: _replica_root_pw_init
@@ -263,7 +263,7 @@
 
 - name: Wait for the MySQL socket after clearing init-file
   ansible.builtin.wait_for:
-    path: /var/lib/mysql/mysql.sock
+    path: "{{ percona_mysql_socket_path }}"
     timeout: 120
   when: (_replica_root_pw.rc | default(1) | int) != 0
   tags:
@@ -347,7 +347,7 @@
 - name: Ensure the repl user uses mysql_native_password on the EDT cluster
   ansible.builtin.shell: |
     set -o pipefail
-    mysql -uroot -p'{{ percona_root_password }}' <<SQL
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' <<SQL
     ALTER USER '{{ percona_repl_user }}'@'%'
       IDENTIFIED WITH mysql_native_password BY '{{ percona_repl_password }}';
     FLUSH PRIVILEGES;
@@ -373,7 +373,7 @@
   # spans UUIDs, and SET GLOBAL gtid_purged rejects embedded newlines.
   ansible.builtin.shell: |
     set -o pipefail
-    mysql -uroot -p'{{ percona_root_password }}' -N -B -e "SELECT @@GLOBAL.gtid_executed;" \
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -N -B -e "SELECT @@GLOBAL.gtid_executed;" \
       | tr -d '[:space:]'
   args:
     executable: /bin/bash
@@ -392,7 +392,7 @@
   ansible.builtin.shell: |
     set -o pipefail
     SOURCE_GTID='{{ _source_gtid_executed.stdout | regex_replace("\s+", "") }}'
-    mysql -uroot -p'{{ percona_root_password }}' <<SQL
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' <<SQL
     SET GLOBAL super_read_only=OFF;
     SET GLOBAL read_only=OFF;
     STOP REPLICA;
@@ -411,7 +411,7 @@
 - name: Configure and start async replication from the assigned EDT master
   ansible.builtin.shell: |
     set -o pipefail
-    mysql -uroot -p'{{ percona_root_password }}' <<SQL
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' <<SQL
     STOP REPLICA;
     CHANGE REPLICATION SOURCE TO
       SOURCE_HOST='{{ percona_source_host }}',
@@ -434,7 +434,7 @@
 - name: Wait until replica IO and SQL threads are running
   ansible.builtin.shell: |
     set -o pipefail
-    mysql -uroot -p'{{ percona_root_password }}' -e "SHOW REPLICA STATUS\G"
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -e "SHOW REPLICA STATUS\G"
   args:
     executable: /bin/bash
   register: _replica_status
@@ -453,7 +453,7 @@
   # Separate from the no_log poll above so Last_IO_Error is visible in AAP.
   ansible.builtin.shell: |
     set -o pipefail
-    mysql -uroot -p'{{ percona_root_password }}' -e "SHOW REPLICA STATUS\G" \
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -e "SHOW REPLICA STATUS\G" \
       | grep -E 'Source_Host:|Replica_IO_Running:|Replica_SQL_Running:|Last_IO_Errno:|Last_IO_Error:|Last_SQL_Errno:|Last_SQL_Error:'
   args:
     executable: /bin/bash
@@ -482,7 +482,7 @@
 - name: Enable read_only on the replica after replication is healthy
   ansible.builtin.shell: |
     set -o pipefail
-    mysql -uroot -p'{{ percona_root_password }}' -e \
+    mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -e \
       "SET PERSIST read_only=ON; SET PERSIST super_read_only=ON;"
   args:
     executable: /bin/bash

@@ -22,6 +22,14 @@
   vars_files:
     - ../../vault.yml
     - ../../group_vars/all/demo_variables.yml
+  vars:
+    # This play templates my.cnf outside the role, so the socket resolution
+    # cannot come from role defaults.
+    percona_mysql_socket_path: >-
+      {{ (percona_mysql_socket_by_host | default({})).get(
+           inventory_hostname,
+           percona_mysql_socket | default('/var/lib/mysql/mysql.sock')
+         ) }}
   tasks:
     - name: Resolve ordered EDT inventory hosts
       ansible.builtin.set_fact:
@@ -72,6 +80,12 @@
   vars_files:
     - ../../vault.yml
     - ../../group_vars/all/demo_variables.yml
+  vars:
+    percona_mysql_socket_path: >-
+      {{ (percona_mysql_socket_by_host | default({})).get(
+           inventory_hostname,
+           percona_mysql_socket | default('/var/lib/mysql/mysql.sock')
+         ) }}
   tasks:
     - name: Start mysql@bootstrap on the first EDT node
       ansible.builtin.systemd_service:
@@ -89,10 +103,10 @@
       ansible.builtin.shell: |
         set -o pipefail
         TEMP=$(grep 'temporary password' /var/log/mysqld.log | tail -1 | awk '{print $NF}')
-        if mysql -uroot -p'{{ percona_root_password }}' -e "SELECT 1;" >/dev/null 2>&1; then
+        if mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -e "SELECT 1;" >/dev/null 2>&1; then
           echo OK
         elif [ -n "${TEMP}" ]; then
-          mysql -uroot -p"${TEMP}" --connect-expired-password -e \
+          mysql --socket={{ percona_mysql_socket_path }} -uroot -p"${TEMP}" --connect-expired-password -e \
             "ALTER USER 'root'@'localhost' IDENTIFIED BY '{{ percona_root_password }}';" && echo CHANGED
         else
           echo "No vault root password match and no temporary password in mysqld.log" >&2
@@ -113,7 +127,7 @@
     - name: Wait for bootstrap node Primary/Synced
       ansible.builtin.shell: |
         set -o pipefail
-        mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+        mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -N -B -e \
           "SHOW STATUS LIKE 'wsrep_cluster_status'; SHOW STATUS LIKE 'wsrep_ready'; SHOW STATUS LIKE 'wsrep_local_state_comment';"
       args:
         executable: /bin/bash
@@ -139,6 +153,12 @@
   vars_files:
     - ../../vault.yml
     - ../../group_vars/all/demo_variables.yml
+  vars:
+    percona_mysql_socket_path: >-
+      {{ (percona_mysql_socket_by_host | default({})).get(
+           inventory_hostname,
+           percona_mysql_socket | default('/var/lib/mysql/mysql.sock')
+         ) }}
   tasks:
     - name: Start mysql.service on joiner EDT nodes
       ansible.builtin.systemd_service:
@@ -153,7 +173,7 @@
     - name: Wait for joiner nodes to reach Synced
       ansible.builtin.shell: |
         set -o pipefail
-        mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+        mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -N -B -e \
           "SHOW STATUS LIKE 'wsrep_local_state_comment';"
       args:
         executable: /bin/bash
@@ -178,6 +198,12 @@
   vars_files:
     - ../../vault.yml
     - ../../group_vars/all/demo_variables.yml
+  vars:
+    percona_mysql_socket_path: >-
+      {{ (percona_mysql_socket_by_host | default({})).get(
+           inventory_hostname,
+           percona_mysql_socket | default('/var/lib/mysql/mysql.sock')
+         ) }}
   tasks:
     - name: Stop mysql@bootstrap on the first node
       ansible.builtin.systemd_service:
@@ -199,7 +225,7 @@
     - name: Assert the first node rejoined as Primary
       ansible.builtin.shell: |
         set -o pipefail
-        mysql -uroot -p'{{ percona_root_password }}' -N -B -e \
+        mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' -N -B -e \
           "SHOW STATUS WHERE Variable_name IN ('wsrep_cluster_status','wsrep_ready');"
       args:
         executable: /bin/bash
@@ -236,6 +262,12 @@
   vars_files:
     - ../../vault.yml
     - ../../group_vars/all/demo_variables.yml
+  vars:
+    percona_mysql_socket_path: >-
+      {{ (percona_mysql_socket_by_host | default({})).get(
+           inventory_hostname,
+           percona_mysql_socket | default('/var/lib/mysql/mysql.sock')
+         ) }}
   tasks:
     # mysql_native_password: async replicas connect over plain TCP without
     # TLS. caching_sha2_password (8.0 default) requires SSL or
@@ -244,7 +276,7 @@
     - name: Create the async replication user on the EDT cluster
       ansible.builtin.shell: |
         set -o pipefail
-        mysql -uroot -p'{{ percona_root_password }}' <<SQL
+        mysql --socket={{ percona_mysql_socket_path }} -uroot -p'{{ percona_root_password }}' <<SQL
         CREATE USER IF NOT EXISTS '{{ percona_repl_user }}'@'%'
           IDENTIFIED WITH mysql_native_password BY '{{ percona_repl_password }}';
         ALTER USER '{{ percona_repl_user }}'@'%'

@@ -186,6 +186,24 @@ percona_login_path_by_host: {}
 #   pa-edt-db1.example.com: custom-edt-path
 #   pa-ext-db1.example.com: custom-ext-path
 
+# [ALWAYS REQUIRED]
+# Unix socket the local mysql/mysqladmin client must use. A host my.cnf
+# [client] socket (for example /var/lib/mysql/mysql-example.sock) is
+# otherwise picked up automatically, and the client fails with
+# "Can't connect to local MySQL server through socket" when that path is
+# not the one mysqld is listening on. percona_mysql_socket is the
+# environment-wide value. Optional percona_mysql_socket_by_host overrides
+# it per FQDN, same keying as percona_login_path_by_host. An empty map
+# keeps percona_mysql_socket for every host. Re-run aap_config.yml after
+# changing either value so job template extra_vars update.
+percona_mysql_socket: /var/lib/mysql/mysql.sock
+percona_mysql_socket_by_host: {}
+# Example:
+# percona_mysql_socket: /var/lib/mysql/mysql-example.sock
+# percona_mysql_socket_by_host:
+#   pa-edt-db1.example.com: /var/lib/mysql/mysql-example.sock
+#   pa-ext-db1.example.com: /var/lib/mysql/mysql.sock
+
 # ----------------------------------------------------------------------------
 # Setup variables (playbooks/setup/) -- [LAB/DEV ONLY]
 # ----------------------------------------------------------------------------

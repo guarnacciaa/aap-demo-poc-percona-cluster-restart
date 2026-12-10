@@ -99,6 +99,11 @@
            inventory_hostname,
            (inventory_hostname.split('.')[0]) | regex_replace('[0-9]+$', '')
          ) }}
+    percona_mysql_socket_path: >-
+      {{ (percona_mysql_socket_by_host | default({})).get(
+           inventory_hostname,
+           percona_mysql_socket | default('/var/lib/mysql/mysql.sock')
+         ) }}
 
   tasks:
     - name: Check the EDT service is running
@@ -113,7 +118,7 @@
 
     - name: Check wsrep cluster status via the configured login path
       ansible.builtin.command: >-
-        mysql --login-path={{ percona_master_login_path }} -N -B -e
+        mysql --login-path={{ percona_master_login_path }} --socket={{ percona_mysql_socket_path }} -N -B -e
         "SHOW STATUS WHERE Variable_name IN
         ('wsrep_cluster_status','wsrep_cluster_size','wsrep_ready');"
       register: _wsrep_status
@@ -141,6 +146,11 @@
            inventory_hostname,
            (inventory_hostname.split('.')[0]) | regex_replace('[0-9]+$', '')
          ) }}
+    percona_mysql_socket_path: >-
+      {{ (percona_mysql_socket_by_host | default({})).get(
+           inventory_hostname,
+           percona_mysql_socket | default('/var/lib/mysql/mysql.sock')
+         ) }}
     # Pick INT vs EXT unit from group membership (this play targets both).
     percona_replica_service_name: >-
       {{ percona_int_replica_service_name
@@ -163,7 +173,7 @@
       # see roles/percona_replica_restart/tasks/main.yml for the citation.
       ansible.builtin.command:
         cmd: >-
-          mysql --login-path={{ percona_replica_login_path }}
+          mysql --login-path={{ percona_replica_login_path }} --socket={{ percona_mysql_socket_path }}
           -e "SHOW REPLICA STATUS\G"
       register: _replica_status
       changed_when: false

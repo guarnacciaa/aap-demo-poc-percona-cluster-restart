@@ -4,11 +4,11 @@
 # EDT, EXT, and INT host in the selected architecture, before a restart
 # is attempted. Strictly read-only.
 #
-# .mylogin.cnf is owned by the ADM SSH user (ansible_user). Job templates
-# often enable privilege escalation, which defaults become_user to root and
-# makes mysql miss the login-path (ERROR 1045, "using password: NO") --
-# jobs 498/499/505/506 even after become: false alone. Explicitly become
-# the connection user so HOME/.mylogin.cnf resolves correctly.
+# .mylogin.cnf lives in /root, not in the ADM SSH user's home. Become
+# root so the client reads that file. become_user must not be
+# ansible_user: Ansible skips sudo when become_user equals the SSH user,
+# HOME stays the ADM home, and the login-path is missed (ERROR 1045,
+# "using password: NO").
 #
 # --socket is explicit (percona_mysql_socket_by_host, else
 # percona_mysql_socket). A [client] socket in the host my.cnf would
@@ -23,7 +23,7 @@
 - name: "Preflight: MySQL login path"
   hosts: "{{ target_site }}_edt,{{ target_site }}_ext_replica,{{ target_site }}_int_replica"
   become: true
-  become_user: "{{ ansible_user }}"
+  become_user: root
   gather_facts: false
   collections:
     - ansible.builtin

@@ -4,15 +4,14 @@
 # after an unrelated prior incident) risks a full outage of the only
 # writable nodes in the whole Percona topology. Strictly read-only.
 #
-# .mylogin.cnf is owned by the ADM SSH user. Become that user explicitly
-# so JT-level privilege escalation cannot switch us to root and drop the
-# login-path (see playbooks/preflight/login_path.yml). --user is
-# percona_login_path_user (the MySQL account), not adm_username.
+# .mylogin.cnf lives in /root. Become root so the client reads that file
+# (see playbooks/preflight/login_path.yml). --user is
+# percona_login_path_user (the MySQL account), not the Unix account.
 ---
 - name: "Preflight: Percona cluster quorum"
   hosts: "{{ target_site }}_edt"
   become: true
-  become_user: "{{ ansible_user }}"
+  become_user: root
   gather_facts: false
   collections:
     - ansible.builtin

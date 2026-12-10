@@ -1,7 +1,8 @@
 ---
 # Create the MySQL account percona_login_path_user (not the SSH user
 # adm_username) and store its password in a mysql_config_editor login-path
-# owned by adm_username, matching the preflight convention.
+# owned by root (/root/.mylogin.cnf), which is what preflight and restart
+# read.
 #
 # CREATE USER / GRANT must not run on EXT/INT replicas: those hosts enable
 # super_read_only after Setup - Install Replicas, so local DDL fails with
@@ -73,13 +74,13 @@
   tags:
     - percona_login_path
 
-- name: Remove any previous ADM login-path entry
+- name: Remove any previous root login-path entry
   ansible.builtin.command:
     cmd: >-
       /usr/bin/mysql_config_editor remove
       --login-path={{ percona_login_path_name }}
   become: true
-  become_user: "{{ adm_username | default('root') }}"
+  become_user: root
   register: _login_path_remove
   changed_when: _login_path_remove.rc == 0
   failed_when: false
@@ -87,7 +88,7 @@
   tags:
     - percona_login_path
 
-- name: Write the ADM login-path for this host
+- name: Write the root login-path for this host
   ansible.builtin.expect:
     command: >-
       /usr/bin/mysql_config_editor set
@@ -102,7 +103,7 @@
         - "{{ percona_login_path_password }}"
     timeout: 30
   become: true
-  become_user: "{{ adm_username | default('root') }}"
+  become_user: root
   register: _login_path_set
   no_log: "{{ demo_no_log | default(true) }}"
   tags:
@@ -112,7 +113,7 @@
   ansible.builtin.command:
     cmd: "mysqladmin --login-path={{ percona_login_path_name }} --user={{ percona_login_path_user }} --socket={{ percona_mysql_socket_path }} ping"
   become: true
-  become_user: "{{ adm_username | default('root') }}"
+  become_user: root
   register: _login_path_ping
   changed_when: false
   failed_when: "'mysqld is alive' not in _login_path_ping.stdout"

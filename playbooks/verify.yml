@@ -107,14 +107,14 @@
         fail_msg: "{{ percona_edt_service_name }} is not running on {{ inventory_hostname }}."
 
     - name: Check wsrep cluster status via the configured login path
-      # Become the SSH user so .mylogin.cnf is readable. --user is the
-      # MySQL account (percona_login_path_user), not adm_username.
+      # .mylogin.cnf is in /root. Become root so the client reads it.
+      # --user is the MySQL account (percona_login_path_user).
       ansible.builtin.command: >-
         mysql --login-path={{ percona_master_login_path }} --user={{ percona_login_path_user }} --socket={{ percona_mysql_socket_path }} -N -B -e
         "SHOW STATUS WHERE Variable_name IN
         ('wsrep_cluster_status','wsrep_cluster_size','wsrep_ready');"
       become: true
-      become_user: "{{ ansible_user }}"
+      become_user: root
       register: _wsrep_status
       changed_when: false
 
@@ -170,7 +170,7 @@
           mysql --login-path={{ percona_replica_login_path }} --user={{ percona_login_path_user }} --socket={{ percona_mysql_socket_path }}
           -e "SHOW REPLICA STATUS\G"
       become: true
-      become_user: "{{ ansible_user }}"
+      become_user: root
       register: _replica_status
       changed_when: false
 

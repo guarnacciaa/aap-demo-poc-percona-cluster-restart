@@ -177,14 +177,14 @@ percona_ext_replica_service_name: mysqld
 
 # [ALWAYS REQUIRED]
 # MySQL account for mysql/mysqladmin (--user). This is not the SSH user
-# (adm_username). The password still comes from the mysql_config_editor
-# login-path in adm_username's .mylogin.cnf; the client passes --user so
-# it does not fall back to the Unix account (ERROR 1045, "using password:
-# NO" for that Unix user). Lab setup creates this account (password:
-# vault_percona_login_path_password). Customer/PoC: the account must
-# already exist and that login-path must store its password. Re-run
-# aap_config.yml after changing it; in lab also re-run
-# Setup - Configure Login Path so .mylogin.cnf is rewritten.
+# (adm_username). The password comes from root's mysql_config_editor
+# login-path (/root/.mylogin.cnf). The client passes --user so a missed
+# login-path does not fall back to the Unix account (ERROR 1045, "using
+# password: NO"). Lab setup creates this account (password:
+# vault_percona_login_path_password) and writes the file as root.
+# Customer/PoC: the account must already exist and /root/.mylogin.cnf
+# must store its password. Re-run aap_config.yml after changing it; in
+# lab also re-run Setup - Configure Login Path so .mylogin.cnf is rewritten.
 percona_login_path_user: CHANGE_ME_MYSQL_USER
 
 # [ALWAYS REQUIRED]

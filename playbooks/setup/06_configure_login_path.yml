@@ -2,10 +2,10 @@
 # percona_login_path_user (not the SSH user adm_username) once on an EDT
 # Galera node (replicas are super_read_only and reject DDL), wait for the
 # account to appear on every EDT/EXT/INT host via Galera/async
-# replication, then write the mysql_config_editor login-path (owned by
-# adm_username) so preflight and restart playbooks can authenticate.
+# replication, then write the mysql_config_editor login-path under
+# /root/.mylogin.cnf so preflight and restart playbooks can authenticate.
 ---
-- name: Configure MySQL login-path for ADM automation
+- name: Configure MySQL login-path for root
   hosts: "{{ target_site }}_edt:{{ target_site }}_ext_replica:{{ target_site }}_int_replica"
   become: true
   gather_facts: false

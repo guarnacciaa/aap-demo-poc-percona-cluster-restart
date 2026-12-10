@@ -192,7 +192,7 @@ See [docs/procedures.md](docs/procedures.md).
 | Setup - Bootstrap Cluster | Job Template | Lab | Bootstrap/join Galera cluster |
 | Setup - Install Garbd | Job Template | Lab | Galera Arbitrator (no-op when `third_master`) |
 | Setup - Install Replicas | Job Template | Lab | Percona Server + async replication |
-| Setup - Configure Login Path | Job Template | Lab | ADM `mysql_config_editor` login-path |
+| Setup - Configure Login Path | Job Template | Lab | root `mysql_config_editor` login-path |
 | Teardown - * | Job Template | Lab | Matching uninstall steps |
 | WF - Percona Cluster Maintenance | Workflow | Always | Approval → INT → EXT → EDT |
 | WF - Preflight Checks | Workflow | Always | All preflight checks in parallel |
@@ -209,7 +209,7 @@ See [docs/procedures.md](docs/procedures.md).
 | Replication assertion fails | Replica lag or unhealthy source | Check the corresponding EDT master's quorum, then re-run the single failing node |
 | garbd fails with SSL cipher error | Missing `socket.ssl_cipher` | Lab garbd template sets `AES128-SHA256` per official garbd docs |
 | `mysqladmin` / `mysql` fails with `Can't connect to local MySQL server through socket` | The client picked up a `[client]` socket from the host `my.cnf` (or a login-path) that is not the socket `mysqld` is listening on | Set `percona_mysql_socket` (or `percona_mysql_socket_by_host` for one FQDN) to the socket that exists on the host, re-run `aap_config.yml`, then re-run the job. Every client call passes `--socket` so the host `my.cnf` cannot override it |
-| `Access denied for user '<unix-user>'@'localhost' (using password: NO)` | The client did not apply the login-path and fell back to the SSH account. The MySQL account is `percona_login_path_user`, which is separate from `adm_username` | Set `percona_login_path_user` to the MySQL account, re-run `aap_config.yml`, then re-run the job. The password still comes from `adm_username`'s `.mylogin.cnf`. In lab, also re-run Setup - Configure Login Path so that file is rewritten for the new account |
+| `Access denied for user 'root'@'localhost' (using password: NO)` | `mysql` did not read `/root/.mylogin.cnf`. The client ran as the SSH user, or that file has no password for the login-path | MySQL tasks become `root`. Re-sync the project and re-run the job. In lab, re-run Setup - Configure Login Path so the file is written under `/root` |
 
 ## Reset / teardown
 

@@ -99,15 +99,15 @@
   # support there) -- hence the different parsing strategy between the two
   # roles. Retried because IST/SST resync after the reboot can take
   # longer than the EDT unit simply reporting "started" to settle.
-  # Become the ADM SSH user: the play escalates to root for reboot/systemd,
-  # but .mylogin.cnf lives in the connection user's home. --user is the
-  # MySQL account (percona_login_path_user), not adm_username.
+  # .mylogin.cnf is in /root. Stay root for the client: a become_user equal
+  # to the SSH user skips sudo and misses the file. --user is the MySQL
+  # account (percona_login_path_user), not the Unix account.
   ansible.builtin.command: >-
     mysql --login-path={{ percona_master_login_path }} --user={{ percona_login_path_user }} --socket={{ percona_mysql_socket_path }} -N -B -e
     "SHOW STATUS WHERE Variable_name IN
     ('wsrep_cluster_status','wsrep_cluster_size','wsrep_ready','wsrep_local_state_comment');"
   become: true
-  become_user: "{{ ansible_user }}"
+  become_user: root
   register: _wsrep_status
   changed_when: false
   until: "(_wsrep_status.stdout | regex_search('wsrep_ready\\tON')) is not none"
